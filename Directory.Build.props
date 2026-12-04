@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Company>Công ty TNHH SX-TM Phước Hào</Company>
+    <Authors>Đỗ Hồng Minh</Authors>
+    <Product>Phước Hào Smart Print</Product>
+    <Copyright>© Công ty TNHH SX-TM Phước Hào • Tác giả: Đỗ Hồng Minh (0965924444)</Copyright>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

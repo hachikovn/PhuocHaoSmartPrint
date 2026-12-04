@@ -1,0 +1,22 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>PhuocHao.PrintServer.Desktop</AssemblyName>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>..\..\assets\icons\server.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Shared.Contracts\Shared.Contracts.csproj" />
+    <ProjectReference Include="..\Shared.Core\Shared.Core.csproj" />
+    <ProjectReference Include="..\Shared.Networking\Shared.Networking.csproj" />
+    <ProjectReference Include="..\Shared.UI\Shared.UI.csproj" />
+    <ProjectReference Include="..\Server.PrintEngine\Server.PrintEngine.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="..\..\assets\icons\server.ico" Link="Assets\server.ico" />
+    <Content Include="..\..\assets\icons\server.ico" CopyToOutputDirectory="PreserveNewest" Link="Assets\server.ico" />
+  </ItemGroup>
+</Project>

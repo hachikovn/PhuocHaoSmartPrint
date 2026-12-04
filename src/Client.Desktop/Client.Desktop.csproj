@@ -1,0 +1,21 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>PhuocHao.PrintClient.Desktop</AssemblyName>
+    <ApplicationManifest>..\..\assets\app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\..\assets\icons\client.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Shared.Contracts\Shared.Contracts.csproj" />
+    <ProjectReference Include="..\Shared.Core\Shared.Core.csproj" />
+    <ProjectReference Include="..\Shared.Networking\Shared.Networking.csproj" />
+    <ProjectReference Include="..\Shared.UI\Shared.UI.csproj" />
+    <ProjectReference Include="..\Client.VirtualPrinter\Client.VirtualPrinter.csproj" />
+    <ProjectReference Include="..\Client.Service\Client.Service.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="..\..\assets\icons\client.ico" Link="Assets\client.ico" />
+  </ItemGroup>
+</Project>

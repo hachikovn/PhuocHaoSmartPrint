@@ -1,0 +1,24 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Shared.Contracts\Shared.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\src\Shared.Core\Shared.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\Shared.Networking\Shared.Networking.csproj" />
+    <ProjectReference Include="..\..\..\src\Server.PrintEngine\Server.PrintEngine.csproj" />
+    <ProjectReference Include="..\..\..\src\Client.VirtualPrinter\Client.VirtualPrinter.csproj" />
+    <ProjectReference Include="..\..\..\src\Server.Service\Server.Service.csproj" />
+    <ProjectReference Include="..\..\..\src\Client.Service\Client.Service.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

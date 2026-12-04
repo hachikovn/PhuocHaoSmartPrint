@@ -1,0 +1,35 @@
+# Build & Publish Outputs
+[Bb]in/
+[Oo]bj/
+artifacts/
+out/
+Publish/
+
+# Large Compiled Installers & Archives (Uploaded via GitHub Releases / LAN Server Updates folder)
+installers/**/*.exe
+installers/**/*.zip
+installers/*.zip
+*.7z
+
+# Visual Studio / Rider / VS Code transient files
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Local Runtime Databases, Logs & Temporary Spool Files
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.pfx
+*.token
+TestResults/
+coverage/
+
+# OS Thumbnails
+Thumbs.db
+Desktop.ini
+.DS_Store

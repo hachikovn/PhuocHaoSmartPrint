@@ -1,0 +1,10 @@
+{
+    "version":  "1.1.0",
+    "publishedAtUtc":  "2026-12-04T09:54:57.1166397+00:00",
+    "releaseNotesVi":  "Cập nhật tính năng tự động nâng cấp phiên bản mới, thẻ Thông tin kết nối (IP/Hostname + PIN), hỗ trợ kỹ thuật Zalo QR (Đỗ Hồng Minh - 0965 924 444) và tự động kết nối lại 3 lớp khi đổi IP động DHCP.",
+    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.0/PhuocHao-PrintServer-Setup.exe",
+    "serverInstallerSha256":  "7e99c29a0607601a61f0dbe23b21c592fd986775cced9d00cdd24343e8a984fc",
+    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.0/PhuocHao-PrintClient-Setup.exe",
+    "clientInstallerSha256":  "de9abae1c794e69ba89ff160e370f479ce5a40624d56b77d00786eefa88aab49",
+    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.0"
+}

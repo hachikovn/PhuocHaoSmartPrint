@@ -1,0 +1,74 @@
+# LỊCH SỬ THAY ĐỔI (CHANGELOG)
+
+## [1.1.0] — 2026-12-04
+
+### Cơ chế Tự động Kiểm tra & Cập nhật Phiên bản Mới, Thẻ Thông tin Kết nối, Hỗ trợ QR Zalo & Tự phục hồi IP Động 3 Lớp
+- **Cơ chế Tự động Kiểm tra & Cập nhật (`AppUpdateService` & `release-manifest.json`)**:
+  - Mỗi lần build phát hành qua `scripts/build-installers.ps1` hoặc `scripts/publish-release.ps1`, hệ thống tự động đồng bộ số phiên bản (`Directory.Build.props`, `BrandConstants`, Inno Setup `.iss`), xuất bộ cài mới và sinh `release-manifest.json` kèm mã băm toàn vẹn `SHA-256`.
+  - Cả **Server** và **Client** tự động kiểm tra phiên bản mới định kỳ (qua Máy chủ LAN nội bộ `/api/v1/updates/manifest`, GitHub Releases API và `release-manifest.json`), hiển thị thanh thông báo nâng cấp nổi bật kèm thông báo dưới khay hệ thống và hỗ trợ **Tải & Cập nhật ngay** chỉ với 1 cú nhấp chuột (`/CLOSEAPPLICATIONS` giữ nguyên 100% cấu hình ghép nối và cơ sở dữ liệu).
+- **Thông tin Tác giả & Hỗ trợ Kỹ thuật Zalo (`SupportZaloCardControl`)**:
+  - Bổ sung thông tin tác giả **Đỗ Hồng Minh**, số điện thoại/Zalo hỗ trợ **0965 924 444**, nút mở trực tiếp cuộc trò chuyện Zalo (`https://zalo.me/0965924444`) và **mã QR Zalo** tạo động sắc nét ngay trên giao diện Server và Client.
+- **Nâng cấp Thẻ "Thông tin kết nối" trên Máy chủ**:
+  - Đổi thẻ *"Mã ghép nối nhân viên (PIN)"* thành **"Thông tin kết nối"**, hiển thị đầy đủ **Địa chỉ IPv4 LAN**, **Hostname máy chủ**, nút sao chép nhanh địa chỉ kết nối, mã PIN 6 số, hướng dẫn cập nhật Client và làm sạch định dạng địa chỉ IP Client (loại bỏ tiền tố IPv6-mapped `::ffff:`).
+- **Tự động Kết nối Lại 3 Lớp khi Đổi IP Động DHCP (Zero-Reconfiguration)**:
+  - Lưu thêm `PairedServerHostName` khi ghép nối lần đầu và tự động dò tìm 3 lớp khi Server đổi IP động: **(1)** Phân giải Hostname/mDNS/NetBIOS, **(2)** Dò tìm UDP Broadcast `5444`, **(3)** Quét nhanh song song dải `/24` cổng TCP `5443` — kết hợp đối chiếu nghiêm ngặt `ServerId` + vân tay chứng chỉ số `TLS SHA-256` đã ghim.
+
+## [1.0.5] — 2026-12-04
+
+### Tự Khởi động cùng Windows & Thu gọn Xuống Khay Hệ thống khi Bấm `[X]` (Server & Client)
+- **Phước Hào Print Server (`Server.Desktop`)**:
+  - Bổ sung biểu tượng khay hệ thống (`NotifyIcon`) kèm menu chuột phải đầy đủ các mục quản trị nhanh.
+  - Khi bấm nút đóng `[X]`, cửa sổ quản trị tự động ẩn gọn xuống khay hệ thống thay vì thoát (có thể bật/tắt tùy chọn trong tab *Cấu hình hệ thống*, hoặc chọn *Thoát hoàn toàn giao diện Quản trị* từ menu chuột phải khay hệ thống).
+  - Bổ sung tính năng tự động khởi động thu gọn dưới khay hệ thống khi đăng nhập Windows (`--autostart`) và cơ chế Single-Instance tự động bật lại cửa sổ đang ẩn khi nhấp đúp shortcut trên màn hình Desktop.
+- **Phước Hào Print Client (`Client.Tray` & `Client.Desktop`)**:
+  - Đồng bộ cơ chế bấm nút `[X]` trên cửa sổ *Quản lý Phước Hào Print Client* tự động ẩn xuống khay hệ thống thay vì đóng/thoát.
+  - Tự khởi động ngầm dưới khay hệ thống cùng Windows (`--autostart`) và tự động gọi cửa sổ lên tiền cảnh khi người dùng bấm lại biểu tượng ứng dụng trên Desktop/Start Menu.
+
+## [1.0.4] — 2026-12-04
+
+### Sửa lỗi Quyền ghi Thư mục `ProgramData\...\Client` khi Ghép nối từ Giao diện Người dùng
+- Cấp quyền đọc/ghi (`Modify`) cho nhóm `Authenticated Users` (`*S-1-5-11`) trên thư mục `C:\ProgramData\PhuocHaoSmartPrint\Client` và chuyển sang `DataProtectionScope.LocalMachine` cho `client-bearer.token`, giúp giao diện `Client.Tray`/`Client.Desktop` lưu khóa ghép nối và chia sẻ cơ sở dữ liệu `client.db` mượt mà với dịch vụ nền `PhuocHaoPrintClientSvc` (`LocalSystem`).
+- Bổ sung bộ bắt lỗi an toàn `try/catch` và `DispatcherUnhandledException` trên toàn bộ cửa sổ Client, đồng thời gửi thông báo IPC `PairingUpdated` để dịch vụ nền nạp ngay thông tin ghép nối mới.
+
+## [1.0.3] — 2026-12-04
+
+### Sửa lỗi Dò tìm UDP LAN liên máy tính (Winsock `SIO_UDP_CONNRESET`)
+- Vô hiệu hóa cờ `SIO_UDP_CONNRESET` trên socket `UdpClient` của `UdpDiscoveryLocator` và tiếp tục lắng nghe phản hồi mạng LAN ngay cả khi cổng `127.0.0.1:5444` cục bộ trên máy Client không có Server, giúp nút **Quét tự động Máy chủ qua LAN (UDP)** luôn nhận đủ phản hồi từ các máy khác trong mạng.
+
+## [1.0.2] — 2026-12-04
+
+### Sửa lỗi Tự làm mới Vòng lặp & Giữ nguyên Vị trí Cuộn Bảng (Scroll Stabilization)
+- Ngắt vòng lặp phản hồi giữa sự kiện SignalR `PrintersUpdated` và `LoadDiagnosticsAsync` (`RunDiagnosticsAndAutoHealAsync` chỉ phát sự kiện `PrintersUpdated` khi trạng thái phần cứng/hàng đợi thực sự thay đổi).
+- Thay thế thao tác `ObservableCollection.Clear()` bằng thuật toán đồng bộ tại chỗ `SyncCollectionByKey` cho danh sách Máy in, Máy khách và Hàng đợi in — giữ cố định 100% thanh cuộn và dòng đang chọn khi có dữ liệu thời gian thực gửi về.
+
+## [1.0.1] — 2026-12-04
+
+### Bản vá Kết nối Dịch vụ Windows Service & Tinh chỉnh Giao diện
+- **Sửa lỗi kết nối giữa `Server.Desktop` và dịch vụ nền `PhuocHaoPrintServerSvc` (`LocalSystem`)**:
+  - Bổ sung cơ chế trao đổi khóa quản trị cục bộ sử dụng `DataProtectionScope.LocalMachine` (`AdminBridge/admin-local.machine.token`) và tự động xác minh vân tay chứng chỉ TLS từ Kestrel `127.0.0.1:5443`, giúp giao diện quản trị chạy ở phiên người dùng kết nối tức thời với dịch vụ nền chạy dưới quyền `NT AUTHORITY\SYSTEM`.
+- **Nâng cấp bộ cài đặt Inno Setup (`PrepareToInstall`)**:
+  - Tự động dừng tiến trình giao diện và dịch vụ cũ trước khi ghi đè tệp khi cài đặt nâng cấp tại chỗ (In-place Upgrade).
+- **Tinh chỉnh Giao diện Quản trị & Client**:
+  - Hiển thị chuẩn bộ icon vector `Segoe Fluent Icons / Segoe MDL2 Assets` trên thanh điều hướng bên trái và các nút chức năng.
+  - Cố định bố cục `DockPanel` (`LastChildFill="False"`) cho toàn bộ thanh tiêu đề bảng và loại bỏ các địa chỉ IP tự động APIPA `169.254.x.x`.
+
+## [1.0.0] — 2026-12-04
+
+### Phát hành chính thức lần đầu (Initial Enterprise Release)
+- **Máy in ảo Windows (`Client.VirtualPrinter`)**:
+  - Triển khai kiến trúc `IPrintCaptureProvider` với `TcpPdfVirtualPrinterProvider` (sử dụng driver hộp sẵn Microsoft Print To PDF v4 + cổng RAW loopback `127.0.0.1:19100` + `SpoolerJobMetadataWatcher`) và `IppLoopbackCaptureProvider` dự phòng chuẩn IPP (`127.0.0.1:16631`).
+  - Hỗ trợ in trực tiếp bằng `Ctrl + P` từ mọi phần mềm Windows (Word, Excel, PowerPoint, Chrome, Edge, PDF Reader, Notepad) mà không xuất hiện hộp thoại Save As thủ công.
+- **Bộ máy in vật lý phía Máy chủ (`Server.PrintEngine`)**:
+  - Giao tiếp thuần Win32 Native (`winspool.drv` & `gdi32.dll`) + PDFium kết xuất ảnh in độ nét cao, hoạt động ổn định trong Windows Service (Session 0) mà không phụ thuộc `System.Printing`, `System.Drawing.Printing` hay Microsoft Office.
+  - Tự động phát hiện thông số phần cứng thực tế (khổ giấy, khay giấy, độ phân giải, in màu, in hai mặt tự động) và chặn 100% vòng lặp in vào máy in ảo.
+  - Đảm bảo quy tắc Single-Layer đối với tỷ lệ thu phóng, số bản in và phạm vi trang.
+- **Dịch vụ Lõi & Độ tin cậy (`Server.Service` & `Client.Service`)**:
+  - Cung cấp REST API v1 qua HTTPS có ghim vân tay chứng chỉ TLS SHA-256 (Certificate Pinning), tài liệu OpenAPI `/openapi/v1.json` và kênh thời gian thực SignalR `/hubs/print`.
+  - Ghép nối bảo mật bằng mã PIN 6 số, cấp Bearer Token riêng cho từng Client lưu bằng Windows DPAPI.
+  - Tự động dò tìm Server trong mạng LAN qua UDP Discovery (`5444`) và tự động kết nối lại khi Server đổi IP.
+  - Hàng đợi bền vững SQLite chế độ WAL, chống in trùng Idempotent theo `JobId + SHA-256`, xử lý an toàn trạng thái `Unknown` sau mất điện/khởi động lại, hỗ trợ hàng đợi Offline phía Client và Auto-Healing có kiểm toán.
+- **Giao diện Quản trị & Nhân viên (`Server.Desktop`, `Client.Desktop`, `Client.Tray`, `Shared.UI`)**:
+  - Thiết kế theo phong cách Windows 11 Fluent Design với bảng màu thương hiệu Công ty TNHH SX-TM Phước Hào (`#20409A`, `#818285`) và nhúng nguyên bản logo gốc.
+  - Hỗ trợ màn hình từ `1366 × 768` đến `4K` với tỷ lệ DPI `100%`–`200%` (`PerMonitorV2`).
+- **Đóng gói Triển khai (`installers/`)**:
+  - Phát hành hai bộ cài đặt độc lập tích hợp sẵn runtime (`Self-Contained win-x64`): `PhuocHao-PrintServer-Setup.exe` và `PhuocHao-PrintClient-Setup.exe`.

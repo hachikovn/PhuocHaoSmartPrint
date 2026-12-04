@@ -1,0 +1,86 @@
+﻿; Inno Setup Script — Phước Hào Print Server
+#ifndef PublishDir
+  #define PublishDir "..\..\artifacts\publish\server"
+#endif
+#ifndef OutputInstallerDir
+  #define OutputInstallerDir "..\..\artifacts\installers"
+#endif
+#ifndef AppVersion
+  #define AppVersion "1.1.0"
+#endif
+
+[Setup]
+AppId={{8F54A2B1-9C43-4D62-A781-5E290F7B3D01}
+AppName=Phước Hào Smart Print — Server
+AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}.0
+AppPublisher=Công ty TNHH SX-TM Phước Hào (Tác giả: Đỗ Hồng Minh)
+AppSupportPhone=0965 924 444
+AppSupportURL=https://zalo.me/0965924444
+AppUpdatesURL=https://github.com/hachikovn/PhuocHaoSmartPrint/releases
+DefaultDirName={autopf}\Phuoc Hao Smart Print\Server
+DefaultGroupName=Phước Hào Smart Print
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=admin
+OutputDir={#OutputInstallerDir}
+OutputBaseFilename=PhuocHao-PrintServer-Setup
+SetupIconFile=..\..\assets\icons\server.ico
+UninstallDisplayIcon={app}\PhuocHao.PrintServer.Desktop.exe
+Compression=lzma2/fast
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Files]
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Registry]
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "PhuocHaoSmartPrintServer"; ValueData: """{app}\PhuocHao.PrintServer.Desktop.exe"" --autostart"; Flags: uninsdeletevalue
+
+[Icons]
+Name: "{group}\Phước Hào Print Server"; Filename: "{app}\PhuocHao.PrintServer.Desktop.exe"
+Name: "{commondesktop}\Phước Hào Print Server"; Filename: "{app}\PhuocHao.PrintServer.Desktop.exe"
+
+[Run]
+; Create restricted ProgramData directory, Updates cache & AdminBridge folder readable by local Admin Console
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""New-Item -ItemType Directory -Force -Path 'C:\ProgramData\PhuocHaoSmartPrint\Server\Spool', 'C:\ProgramData\PhuocHaoSmartPrint\Server\AdminBridge', 'C:\ProgramData\PhuocHaoSmartPrint\Server\Updates' | Out-Null"""; Flags: runhidden waituntilterminated
+Filename: "icacls.exe"; Parameters: """C:\ProgramData\PhuocHaoSmartPrint\Server\AdminBridge"" /grant *S-1-5-11:(OI)(CI)RX /T /C"; Flags: runhidden waituntilterminated
+
+; Register Windows Firewall rules strictly for Private & Domain LAN profiles
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""PhuocHao Smart Print HTTPS"""; Flags: runhidden waituntilterminated
+Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""PhuocHao Smart Print HTTPS"" dir=in action=allow protocol=TCP localport=5443 profile=private,domain"; Flags: runhidden waituntilterminated
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""PhuocHao Smart Print Discovery"""; Flags: runhidden waituntilterminated
+Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""PhuocHao Smart Print Discovery"" dir=in action=allow protocol=UDP localport=5444 profile=private,domain"; Flags: runhidden waituntilterminated
+
+; Install or upgrade Windows Service (preserving database and queue)
+Filename: "sc.exe"; Parameters: "stop PhuocHaoPrintServerSvc"; Flags: runhidden waituntilterminated
+Filename: "sc.exe"; Parameters: "create PhuocHaoPrintServerSvc binPath= ""\""{app}\PhuocHao.PrintServer.Service.exe\"""" start= auto DisplayName= ""Phuoc Hao Smart Print Server"""; Flags: runhidden waituntilterminated
+Filename: "sc.exe"; Parameters: "config PhuocHaoPrintServerSvc binPath= ""\""{app}\PhuocHao.PrintServer.Service.exe\"""" start= auto"; Flags: runhidden waituntilterminated
+Filename: "sc.exe"; Parameters: "failure PhuocHaoPrintServerSvc reset= 86400 actions= restart/5000/restart/15000/restart/30000"; Flags: runhidden waituntilterminated
+Filename: "sc.exe"; Parameters: "start PhuocHaoPrintServerSvc"; Flags: runhidden waituntilterminated
+
+; Launch Admin Console on first install / upgrade
+Filename: "{app}\PhuocHao.PrintServer.Desktop.exe"; Description: "Mở trình quản trị Phước Hào Print Server"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "taskkill.exe"; Parameters: "/F /IM PhuocHao.PrintServer.Desktop.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillServerUI"
+Filename: "sc.exe"; Parameters: "stop PhuocHaoPrintServerSvc"; Flags: runhidden waituntilterminated; RunOnceId: "StopServerSvc"
+Filename: "sc.exe"; Parameters: "delete PhuocHaoPrintServerSvc"; Flags: runhidden waituntilterminated; RunOnceId: "DelServerSvc"
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""PhuocHao Smart Print HTTPS"""; Flags: runhidden waituntilterminated; RunOnceId: "DelFwHttps"
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""PhuocHao Smart Print Discovery"""; Flags: runhidden waituntilterminated; RunOnceId: "DelFwUdp"
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Exec('taskkill.exe', '/F /IM PhuocHao.PrintServer.Desktop.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('sc.exe', 'stop PhuocHaoPrintServerSvc', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(1500);
+  Exec('taskkill.exe', '/F /IM PhuocHao.PrintServer.Service.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := '';
+end;

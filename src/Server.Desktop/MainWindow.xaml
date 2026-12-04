@@ -1,0 +1,706 @@
+﻿<Window x:Class="Server.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:Shared.UI;assembly=Shared.UI"
+        Title="PHƯỚC HÀO Smart Print — Quản trị Máy chủ In Nội bộ (Server)"
+        Width="1280" Height="760"
+        MinWidth="1024" MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource SurfaceBgBrush}"
+        FontFamily="Segoe UI">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="245" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- LEFT SIDEBAR (Matches Official Phước Hào Server Mockup) -->
+        <Border Grid.Column="0" Background="{StaticResource BrandSidebarBrush}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Brand Header -->
+                <StackPanel Grid.Row="0" Margin="14,18,14,14">
+                    <ui:PhuocHaoLogoControl Height="34" ShowWhitePill="True" />
+                    <TextBlock Text="Print Server Quản trị" Foreground="#DBEAFE" FontSize="13" FontWeight="SemiBold" Margin="4,10,0,2" />
+                    <StackPanel Orientation="Horizontal" Margin="4,2,0,0">
+                        <Ellipse Width="8" Height="8" Fill="#22C55E" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="{Binding StatusBannerText}" Foreground="#93C5FD" FontSize="11.5" TextTrimming="CharacterEllipsis" Width="195" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Navigation Menu -->
+                <StackPanel Grid.Row="1" Margin="4,4,4,0">
+                    <RadioButton Style="{StaticResource SidebarNavItemStyle}" IsChecked="True"
+                                 Command="{Binding SwitchTabCommand}" CommandParameter="Overview">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE80F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Width="24" VerticalAlignment="Center" />
+                            <TextBlock Text="Tổng quan hệ thống" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource SidebarNavItemStyle}"
+                                 Command="{Binding SwitchTabCommand}" CommandParameter="Printers">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE749;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Width="24" VerticalAlignment="Center" />
+                            <TextBlock Text="Quản lý máy in" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource SidebarNavItemStyle}"
+                                 Command="{Binding SwitchTabCommand}" CommandParameter="Queue">
+                        <Grid Width="195">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Width="24" VerticalAlignment="Center" />
+                                <TextBlock Text="Hàng đợi in" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <Border Background="#EF4444" CornerRadius="9" Padding="7,1" HorizontalAlignment="Right">
+                                <TextBlock Text="{Binding QueuedJobsCount}" Foreground="White" FontSize="11" FontWeight="Bold" />
+                            </Border>
+                        </Grid>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource SidebarNavItemStyle}"
+                                 Command="{Binding SwitchTabCommand}" CommandParameter="Clients">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE7F8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Width="24" VerticalAlignment="Center" />
+                            <TextBlock Text="Máy khách (Client)" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource SidebarNavItemStyle}"
+                                 Command="{Binding SwitchTabCommand}" CommandParameter="History">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE81C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Width="24" VerticalAlignment="Center" />
+                            <TextBlock Text="Lịch sử &amp; Thống kê" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource SidebarNavItemStyle}"
+                                 Command="{Binding SwitchTabCommand}" CommandParameter="Diagnostics">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE90F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Width="24" VerticalAlignment="Center" />
+                            <TextBlock Text="Bảo trì &amp; Chẩn đoán" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Style="{StaticResource SidebarNavItemStyle}"
+                                 Command="{Binding SwitchTabCommand}" CommandParameter="Settings">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Width="24" VerticalAlignment="Center" />
+                            <TextBlock Text="Cấu hình hệ thống" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
+
+                <!-- Server Live Footer Card -->
+                <Border Grid.Row="2" Background="#0D2052" CornerRadius="8" Margin="12,8,12,14" Padding="12,10">
+                    <StackPanel>
+                        <TextBlock Text="Thông tin Máy chủ" Foreground="#93C5FD" FontSize="11.5" FontWeight="SemiBold" />
+                        <TextBlock Foreground="White" FontSize="11.2" Margin="0,4,0,0" TextWrapping="Wrap">
+                            <Run Text="IP: " Foreground="#93C5FD" /><Run Text="{Binding ServerIpDisplay}" />
+                        </TextBlock>
+                        <TextBlock Foreground="White" FontSize="11.2" Margin="0,2,0,0">
+                            <Run Text="Tên máy: " Foreground="#93C5FD" /><Run Text="{Binding HostEndpointDisplay}" />
+                        </TextBlock>
+                        <TextBlock Foreground="White" FontSize="11.2" Margin="0,2,0,0">
+                            <Run Text="Uptime: " Foreground="#93C5FD" /><Run Text="{Binding UptimeDisplay}" />
+                        </TextBlock>
+                        <TextBlock Foreground="#94A3B8" FontSize="10.2" Margin="0,6,0,0" TextWrapping="Wrap">
+                            <Run Text="{Binding CurrentVersionDisplay}" FontWeight="SemiBold" />
+                            <Run Text=" • Tác giả: Đỗ Hồng Minh" />
+                        </TextBlock>
+                        <TextBlock Text="Zalo hỗ trợ: 0965 924 444" Foreground="#60A5FA" FontSize="10.5" FontWeight="SemiBold"
+                                   Margin="0,1,0,0" Cursor="Hand">
+                            <TextBlock.InputBindings>
+                                <MouseBinding MouseAction="LeftClick" Command="{Binding OpenZaloSupportCommand}" />
+                            </TextBlock.InputBindings>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- RIGHT CONTENT AREA -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Top Brand Banner -->
+            <Border Grid.Row="0" Background="White" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="0,0,0,1" Padding="22,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <ui:PhuocHaoLogoControl Height="28" ShowWhitePill="False" />
+                        <Border Width="1" Height="22" Background="#CBD5E1" Margin="14,0" />
+                        <TextBlock Text="Hệ thống quản lý in ấn nội bộ LAN"
+                                   Foreground="{StaticResource TextSecondaryBrush}" FontSize="13.5" FontWeight="Medium"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Border Background="{StaticResource SuccessBgBrush}" CornerRadius="14" Padding="12,5" Margin="0,0,10,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="8" Height="8" Fill="#16A34A" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="{Binding StatusBannerText}" Foreground="{StaticResource SuccessTextBrush}" FontSize="12" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Border>
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Content="Kiểm tra cập nhật" Command="{Binding CheckForUpdatesCommand}" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource SecondaryButtonStyle}" Content="Làm mới dữ liệu" Command="{Binding RefreshAllCommand}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Update Notification & Explicit Simulation Mode Banners -->
+            <StackPanel Grid.Row="1">
+                <Border Background="#EFF6FF" BorderBrush="#3B82F6" BorderThickness="0,0,0,1" Padding="20,8"
+                        Visibility="{Binding HasAvailableUpdate, Converter={StaticResource BoolToVis}}">
+                    <DockPanel LastChildFill="False">
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding UpdateBannerText}" Foreground="#1E3A8A"
+                                   FontWeight="SemiBold" FontSize="12.8" VerticalAlignment="Center" />
+                        <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButtonStyle}" Padding="14,5"
+                                Content="Cập nhật ngay" Command="{Binding InstallAvailableUpdateCommand}" />
+                    </DockPanel>
+                </Border>
+
+                <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="0,0,0,1" Padding="20,8"
+                        Visibility="{Binding IsSimulationMode, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="CHẾ ĐỘ MÔ PHỎNG GIAO DIỆN (SIMULATION MODE): Đang hiển thị số liệu mẫu phục vụ kiểm thử UI. Tắt trong mục 'Cấu hình hệ thống' để quay về dữ liệu thật."
+                               Foreground="#92400E" FontWeight="SemiBold" FontSize="12.5" />
+                </Border>
+            </StackPanel>
+
+            <!-- MAIN SCROLLABLE WORKSPACE -->
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="20,16">
+                <Grid>
+                    <!-- ==================== 1. OVERVIEW TAB ==================== -->
+                    <StackPanel Visibility="{Binding IsOverviewTab, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="Tổng quan hệ thống" FontSize="20" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                        <TextBlock Text="Giám sát thời gian thực máy in vật lý, máy trạm nhân viên và hàng đợi in nội bộ (Không dùng SMB Printer Sharing)"
+                                   FontSize="12.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,14" />
+
+                        <!-- 4 KPI Cards -->
+                        <UniformGrid Columns="4" Margin="0,0,0,14">
+                            <Border Style="{StaticResource FluentCardStyle}" Background="#EFF6FF" BorderBrush="#BFDBFE" Margin="0,0,10,0">
+                                <StackPanel>
+                                    <TextBlock Text="Máy in chia sẻ" Foreground="#1E40AF" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding TotalPrintersCount}" FontSize="28" FontWeight="Bold" Foreground="#0F172A" Margin="0,4" />
+                                    <TextBlock FontSize="12" Foreground="#15803D" FontWeight="Medium">
+                                        <Run Text="● " /><Run Text="{Binding ReadyPrintersCount}" /><Run Text=" máy in sẵn sàng" />
+                                    </TextBlock>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource FluentCardStyle}" Background="#F5F3FF" BorderBrush="#DDD6FE" Margin="5,0,5,0">
+                                <StackPanel>
+                                    <TextBlock Text="Máy Client kết nối" Foreground="#5B21B6" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding OnlineClientsCount}" FontSize="28" FontWeight="Bold" Foreground="#0F172A" Margin="0,4" />
+                                    <TextBlock FontSize="12" Foreground="#475569">
+                                        <Run Text="Tổng đã ghép nối: " /><Run Text="{Binding TotalClientsCount}" /><Run Text=" máy" />
+                                    </TextBlock>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource FluentCardStyle}" Background="#FFFBEB" BorderBrush="#FDE68A" Margin="5,0,5,0">
+                                <StackPanel>
+                                    <TextBlock Text="Hàng đợi đang xử lý" Foreground="#B45309" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding QueuedJobsCount}" FontSize="28" FontWeight="Bold" Foreground="#0F172A" Margin="0,4" />
+                                    <TextBlock FontSize="12" Foreground="#475569">
+                                        <Run Text="Tổng lệnh hôm nay: " /><Run Text="{Binding JobsTodayCount}" />
+                                    </TextBlock>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource FluentCardStyle}" Background="#ECFDF5" BorderBrush="#A7F3D0" Margin="10,0,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Đã in thành công hôm nay" Foreground="#047857" FontSize="12.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding CompletedTodayCount}" FontSize="28" FontWeight="Bold" Foreground="#0F172A" Margin="0,4" />
+                                    <TextBlock FontSize="12" Foreground="#DC2626">
+                                        <Run Text="Lỗi hôm nay: " /><Run Text="{Binding FailedTodayCount}" />
+                                    </TextBlock>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+
+                        <!-- Middle Row: Printers + Quick Pairing & Connected Clients -->
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.6*" />
+                                <ColumnDefinition Width="1*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Style="{StaticResource FluentCardStyle}" Margin="0,0,10,0">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,10">
+                                        <TextBlock DockPanel.Dock="Left" Text="Trạng thái máy in tại máy chủ" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButtonStyle}" Padding="14,6"
+                                                Content="Quét lại máy in" Command="{Binding RefreshHardwarePrintersCommand}" />
+                                    </DockPanel>
+                                    <DataGrid ItemsSource="{Binding Printers}" MaxHeight="220">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Tên hiển thị" Binding="{Binding FriendlyName}" Width="1.5*" />
+                                            <DataGridTextColumn Header="Cổng" Binding="{Binding PortName}" Width="105" />
+                                            <DataGridTextColumn Header="Trạng thái" Binding="{Binding StatusTextVi}" Width="125" />
+                                            <DataGridTextColumn Header="Hàng đợi" Binding="{Binding QueueCount}" Width="75" />
+                                            <DataGridTextColumn Header="Trang hôm nay" Binding="{Binding PagesPrintedToday}" Width="105" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="1" Style="{StaticResource FluentCardStyle}" Margin="4,0,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Thông tin kết nối" FontSize="15.5" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                                    <TextBlock Text="Dùng để ghép nối lần đầu trên Client (tự động cập nhật khi đổi IP động):"
+                                               FontSize="11.8" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,8" TextWrapping="Wrap" />
+
+                                    <!-- Server IP & Hostname Box -->
+                                    <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,8">
+                                        <DockPanel LastChildFill="False">
+                                            <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                                                <TextBlock FontSize="12.2" Foreground="#334155">
+                                                    <Run Text="IP Máy chủ: " Foreground="#64748B" />
+                                                    <Run Text="{Binding PrimaryEndpointDisplay}" FontWeight="Bold" Foreground="#0F172A" />
+                                                </TextBlock>
+                                                <TextBlock FontSize="11.5" Foreground="#475569" Margin="0,1,0,0">
+                                                    <Run Text="Hostname cố định: " Foreground="#64748B" />
+                                                    <Run Text="{Binding HostEndpointDisplay}" FontWeight="SemiBold" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButtonStyle}" Content="Sao chép IP"
+                                                    Padding="9,4" VerticalAlignment="Center" Command="{Binding CopyServerIpCommand}" />
+                                        </DockPanel>
+                                    </Border>
+
+                                    <!-- Pairing PIN Box -->
+                                    <Border Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,8">
+                                        <DockPanel LastChildFill="False">
+                                            <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                                                <TextBlock Text="Mã PIN ghép nối (6 số):" FontSize="11" Foreground="#1E40AF" />
+                                                <TextBlock Text="{Binding ActivePairingPin}" FontSize="20" FontWeight="Bold" Foreground="{StaticResource BrandPrimaryBrush}" />
+                                            </StackPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Style="{StaticResource SecondaryButtonStyle}" Content="Sao chép" Padding="9,4" Margin="0,0,6,0" Command="{Binding CopyPairingPinCommand}" />
+                                                <Button Style="{StaticResource PrimaryButtonStyle}" Content="Mã mới" Padding="9,4" Command="{Binding GeneratePairingPinCommand}" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+
+                                    <!-- Client Update & Connection Guide -->
+                                    <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="7" Padding="9,6" Margin="0,0,0,8">
+                                        <TextBlock FontSize="11.2" Foreground="#92400E" TextWrapping="Wrap" LineHeight="16.5"
+                                                   Text="• Hướng dẫn cập nhật ở Client: Khi có bản mới trên GitHub hoặc Server, máy Client sẽ hiện thông báo ở khay hệ thống. Nhân viên mở Phước Hào Print Client -> tab 'Giới thiệu &amp; Cập nhật' -> nhấn 'Cập nhật ngay'." />
+                                    </Border>
+
+                                    <TextBlock Text="Máy Client kết nối gần đây" FontSize="13.2" FontWeight="SemiBold" Margin="0,2,0,5" />
+                                    <DataGrid ItemsSource="{Binding Clients}" MaxHeight="115">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Tên máy" Binding="{Binding DisplayName}" Width="*" />
+                                            <DataGridTextColumn Header="Người dùng" Binding="{Binding LastUserName}" Width="85" />
+                                            <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="105" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Bottom Row: Active Queue + 7-Day Activity Chart -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.6*" />
+                                <ColumnDefinition Width="1*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Style="{StaticResource FluentCardStyle}" Margin="0,0,10,0">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="False" Margin="0,0,0,10">
+                                        <TextBlock DockPanel.Dock="Left" Text="Hàng đợi in hiện tại" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButtonStyle}" Padding="12,5"
+                                                Content="Đổi trạng thái nhận lệnh" Command="{Binding ToggleAcceptingJobsCommand}" />
+                                    </DockPanel>
+                                    <DataGrid ItemsSource="{Binding ActiveQueue}" SelectedItem="{Binding SelectedQueueJob}" MaxHeight="210">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Tài liệu" Binding="{Binding DocumentName}" Width="1.4*" />
+                                            <DataGridTextColumn Header="Người gửi" Binding="{Binding UserName}" Width="90" />
+                                            <DataGridTextColumn Header="Máy in đích" Binding="{Binding TargetPrinterName}" Width="1.1*" />
+                                            <DataGridTextColumn Header="Trang" Binding="{Binding ExpectedRenderedPages}" Width="60" />
+                                            <DataGridTextColumn Header="Trạng thái" Binding="{Binding StatusTextVi}" Width="135" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="1" Style="{StaticResource FluentCardStyle}" Margin="4,0,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Hoạt động in 7 ngày gần nhất" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10" />
+                                    <ItemsControl ItemsSource="{Binding SevenDayChart}" Height="165">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Rows="1" Columns="7" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="3,0">
+                                                    <TextBlock Text="{Binding Value}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="#334155" Margin="0,0,0,3" />
+                                                    <Border Width="24" Height="{Binding BarHeightPx}" Background="#2563EB" CornerRadius="4,4,0,0" />
+                                                    <TextBlock Text="{Binding Label}" FontSize="10.5" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                        <!-- Author & Zalo Support Card on Overview -->
+                        <ui:SupportZaloCardControl Margin="0,14,0,0" />
+                    </StackPanel>
+
+                    <!-- ==================== 2. PRINTERS MANAGEMENT TAB ==================== -->
+                    <Grid Visibility="{Binding IsPrintersTab, Converter={StaticResource BoolToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.55*" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource FluentCardStyle}" Margin="0,0,12,0">
+                            <StackPanel>
+                                <DockPanel LastChildFill="False" Margin="0,0,0,12">
+                                    <StackPanel DockPanel.Dock="Left">
+                                        <TextBlock Text="Quản lý máy in trên Server Host" FontSize="18" FontWeight="Bold" />
+                                        <TextBlock Text="Tự động phân biệt máy in vật lý và khóa máy in ảo để chống vòng lặp in vô tận" FontSize="12" Foreground="{StaticResource TextMutedBrush}" />
+                                    </StackPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButtonStyle}" Content="Làm mới thông số máy in"
+                                            Command="{Binding RefreshHardwarePrintersCommand}" VerticalAlignment="Center" />
+                                </DockPanel>
+
+                                <DataGrid ItemsSource="{Binding Printers}" SelectedItem="{Binding SelectedPrinter}" MinHeight="430">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Tên hiển thị" Binding="{Binding FriendlyName}" Width="1.4*" />
+                                        <DataGridTextColumn Header="Driver" Binding="{Binding DriverName}" Width="1.2*" />
+                                        <DataGridTextColumn Header="Cổng" Binding="{Binding PortName}" Width="90" />
+                                        <DataGridCheckBoxColumn Header="Chia sẻ" Binding="{Binding IsSharedToClients, Mode=OneWay}" Width="65" />
+                                        <DataGridCheckBoxColumn Header="Máy in ảo" Binding="{Binding IsVirtualOrExcluded, Mode=OneWay}" Width="75" />
+                                        <DataGridTextColumn Header="Trạng thái" Binding="{Binding StatusTextVi}" Width="120" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="1" Style="{StaticResource FluentCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Thiết lập &amp; Thông số máy in" FontSize="16" FontWeight="Bold" Margin="0,0,0,10" />
+                                <TextBlock Text="Tên hệ thống Windows:" FontSize="12" Foreground="{StaticResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding SelectedPrinter.SystemName}" FontWeight="SemiBold" Margin="0,2,0,10" />
+
+                                <TextBlock Text="Tên hiển thị thân thiện cho nhân viên:" FontSize="12.5" Margin="0,0,0,4" />
+                                <TextBox Text="{Binding EditPrinterFriendlyName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+
+                                <TextBlock Text="Gán phòng ban ưu tiên:" FontSize="12.5" Margin="0,0,0,4" />
+                                <TextBox Text="{Binding EditPrinterDepartment, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+
+                                <TextBlock Text="Độ ưu tiên máy in (1 - 100):" FontSize="12.5" Margin="0,0,0,4" />
+                                <TextBox Text="{Binding EditPrinterPriority, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+
+                                <CheckBox Content="Bật cung cấp máy in này cho Phước Hào Print Client" IsChecked="{Binding EditPrinterShared}" Margin="0,4" />
+                                <CheckBox Content="Đặt làm máy in đích mặc định của toàn công ty" IsChecked="{Binding EditPrinterDefault}" Margin="0,4,0,12" />
+
+                                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Khả năng phần cứng đọc từ Driver:" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />
+                                        <TextBlock FontSize="12"><Run Text="• In hai mặt tự động (Duplex): " /><Run Text="{Binding SelectedPrinter.Capabilities.SupportsDuplex}" FontWeight="SemiBold" /></TextBlock>
+                                        <TextBlock FontSize="12"><Run Text="• Hỗ trợ in màu: " /><Run Text="{Binding SelectedPrinter.Capabilities.SupportsColor}" FontWeight="SemiBold" /></TextBlock>
+                                        <TextBlock FontSize="12"><Run Text="• Số bản tối đa phần cứng: " /><Run Text="{Binding SelectedPrinter.Capabilities.MaxCopies}" FontWeight="SemiBold" /></TextBlock>
+                                        <TextBlock FontSize="11.5" Foreground="#B45309" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                   Text="{Binding SelectedPrinter.ExclusionReason}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Button Style="{StaticResource PrimaryButtonStyle}" Content="Lưu cấu hình máy in" Command="{Binding SavePrinterCommand}" Margin="0,0,0,8" />
+                                <UniformGrid Columns="2">
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="In thử Tiếng Việt" Command="{Binding PrintTestPageCommand}" Margin="0,0,4,0" />
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Tạm dừng / Tiếp tục" Command="{Binding TogglePausePrinterCommand}" Margin="4,0,0,0" />
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- ==================== 3. CLIENTS MANAGEMENT TAB ==================== -->
+                    <Grid Visibility="{Binding IsClientsTab, Converter={StaticResource BoolToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.65*" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource FluentCardStyle}" Margin="0,0,12,0">
+                            <StackPanel>
+                                <TextBlock Text="Quản lý máy trạm nhân viên (Clients)" FontSize="18" FontWeight="Bold" Margin="0,0,0,10" />
+                                <DataGrid ItemsSource="{Binding Clients}" SelectedItem="{Binding SelectedClient}" MinHeight="440">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Tên hiển thị" Binding="{Binding DisplayName}" Width="1.2*" />
+                                        <DataGridTextColumn Header="Người dùng" Binding="{Binding LastUserName}" Width="95" />
+                                        <DataGridTextColumn Header="Phòng ban" Binding="{Binding Department}" Width="95" />
+                                        <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="105" />
+                                        <DataGridCheckBoxColumn Header="Online" Binding="{Binding IsOnline, Mode=OneWay}" Width="60" />
+                                        <DataGridCheckBoxColumn Header="Được phép" Binding="{Binding IsAuthorized, Mode=OneWay}" Width="75" />
+                                        <DataGridTextColumn Header="Số lệnh" Binding="{Binding TotalJobsSubmitted}" Width="65" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="1" Style="{StaticResource FluentCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Chi tiết &amp; Phân quyền Client" FontSize="16" FontWeight="Bold" Margin="0,0,0,10" />
+                                <TextBlock Text="Device ID định danh bảo mật:" FontSize="12" Foreground="{StaticResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding SelectedClient.DeviceId}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,8" />
+
+                                <TextBlock Text="Hệ điều hành:" FontSize="12" Foreground="{StaticResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding SelectedClient.OsVersion}" Margin="0,2,0,10" />
+
+                                <TextBlock Text="Đổi tên hiển thị máy Client:" FontSize="12.5" Margin="0,0,0,4" />
+                                <TextBox Text="{Binding EditClientName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+
+                                <TextBlock Text="Phòng ban:" FontSize="12.5" Margin="0,0,0,4" />
+                                <TextBox Text="{Binding EditClientDepartment, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+
+                                <CheckBox Content="Cấp quyền gửi lệnh in vào hệ thống" IsChecked="{Binding EditClientAuthorized}" Margin="0,4,0,14" />
+
+                                <Button Style="{StaticResource PrimaryButtonStyle}" Content="Lưu thay đổi Client" Command="{Binding SaveClientCommand}" Margin="0,0,0,8" />
+                                <Button Style="{StaticResource DangerButtonStyle}" Content="Thu hồi Token &amp; Ngắt kết nối ngay" Command="{Binding RevokeClientCommand}" Margin="0,0,0,18" />
+
+                                <Separator Margin="0,0,0,12" />
+                                <TextBlock Text="Cấp mã ghép nối mới theo phòng ban:" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                <TextBox Text="{Binding NewPinDepartment, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
+                                <Button Style="{StaticResource SecondaryButtonStyle}" Content="Tạo mã PIN 6 số mới" Command="{Binding GeneratePairingPinCommand}" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- ==================== 4. ACTIVE PRINT QUEUE TAB ==================== -->
+                    <StackPanel Visibility="{Binding IsQueueTab, Converter={StaticResource BoolToVis}}">
+                        <Border Style="{StaticResource FluentCardStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <DockPanel LastChildFill="False" Margin="0,0,0,10">
+                                    <StackPanel DockPanel.Dock="Left">
+                                        <TextBlock Text="Điều hành Hàng đợi in Trung tâm" FontSize="18" FontWeight="Bold" />
+                                        <TextBlock Text="Hỗ trợ tạm dừng, ưu tiên, thử lại, chuyển máy in đích và xử lý an toàn trạng thái Unknown chống in trùng"
+                                                   FontSize="12" Foreground="{StaticResource TextMutedBrush}" />
+                                    </StackPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Style="{StaticResource SecondaryButtonStyle}" Content="Tạm dừng / Tiếp tục" Command="{Binding PauseResumeJobCommand}" Margin="0,0,6,0" />
+                                        <Button Style="{StaticResource SecondaryButtonStyle}" Content="Tăng ưu tiên (+10)" Command="{Binding BoostJobPriorityCommand}" Margin="0,0,6,0" />
+                                        <Button Style="{StaticResource SecondaryButtonStyle}" Content="Thử lại lệnh lỗi" Command="{Binding RetryJobCommand}" Margin="0,0,6,0" />
+                                        <Button Style="{StaticResource DangerButtonStyle}" Content="Hủy lệnh chọn" Command="{Binding CancelJobCommand}" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <DataGrid ItemsSource="{Binding ActiveQueue}" SelectedItem="{Binding SelectedQueueJob}" MinHeight="320">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Tài liệu" Binding="{Binding DocumentName}" Width="1.5*" />
+                                        <DataGridTextColumn Header="Máy gửi" Binding="{Binding MachineName}" Width="110" />
+                                        <DataGridTextColumn Header="Người gửi" Binding="{Binding UserName}" Width="95" />
+                                        <DataGridTextColumn Header="Máy in đích" Binding="{Binding TargetPrinterName}" Width="1.2*" />
+                                        <DataGridTextColumn Header="Trang" Binding="{Binding ExpectedRenderedPages}" Width="60" />
+                                        <DataGridTextColumn Header="Bản" Binding="{Binding Copies}" Width="50" />
+                                        <DataGridTextColumn Header="Khổ" Binding="{Binding PaperName}" Width="110" />
+                                        <DataGridTextColumn Header="Ưu tiên" Binding="{Binding Priority}" Width="65" />
+                                        <DataGridTextColumn Header="Trạng thái" Binding="{Binding StatusTextVi}" Width="150" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Selected Job Detail, Redirect & Unknown State Resolution -->
+                        <Border Style="{StaticResource FluentCardStyle}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.4*" />
+                                    <ColumnDefinition Width="1*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                    <TextBlock Text="Chi tiết lệnh in đang chọn &amp; Mô tả lỗi" FontWeight="Bold" FontSize="14.5" Margin="0,0,0,6" />
+                                    <TextBlock FontSize="12.5"><Run Text="Job UUID: " Foreground="#64748B" /><Run Text="{Binding SelectedQueueJob.JobId}" FontWeight="SemiBold" /></TextBlock>
+                                    <TextBlock FontSize="12.5"><Run Text="SHA-256: " Foreground="#64748B" /><Run Text="{Binding SelectedQueueJob.Sha256Checksum}" /></TextBlock>
+                                    <TextBlock FontSize="12.5" Foreground="#B91C1C" TextWrapping="Wrap" Margin="0,4,0,2" Text="{Binding SelectedQueueJob.ErrorMessageVi}" />
+                                    <TextBlock FontSize="12" Foreground="#B45309" TextWrapping="Wrap" Text="{Binding SelectedQueueJob.RemediationHintVi}" />
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                        <Button Style="{StaticResource SecondaryButtonStyle}" Content="Xác nhận: Giấy ĐÃ IN RA (Đóng lệnh Unknown)"
+                                                Command="{Binding ResolveUnknownCompletedCommand}" Margin="0,0,8,0" />
+                                        <Button Style="{StaticResource PrimaryButtonStyle}" Content="Xác nhận: CHƯA IN (Cho phép in lại)"
+                                                Command="{Binding ResolveUnknownReprintCommand}" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Chuyển lệnh chưa in sang máy in vật lý khác:" FontWeight="Bold" FontSize="14" Margin="0,0,0,6" />
+                                    <ComboBox ItemsSource="{Binding PhysicalTargetPrinters}" SelectedItem="{Binding RedirectTargetPrinter}"
+                                              DisplayMemberPath="FriendlyName" Margin="0,0,0,8" />
+                                    <Button Style="{StaticResource PrimaryButtonStyle}" Content="Chuyển máy in đích (Có xác nhận)" Command="{Binding RedirectJobCommand}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ==================== 5. HISTORY & STATISTICS TAB ==================== -->
+                    <StackPanel Visibility="{Binding IsHistoryTab, Converter={StaticResource BoolToVis}}">
+                        <Border Style="{StaticResource FluentCardStyle}" Margin="0,0,0,12">
+                            <DockPanel LastChildFill="False">
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="Kỳ thống kê:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" />
+                                    <ComboBox Width="150" SelectedIndex="{Binding SelectedStatsDaysIndex}" Margin="0,0,12,0">
+                                        <ComboBoxItem Content="Hôm nay" />
+                                        <ComboBoxItem Content="7 ngày gần nhất" />
+                                        <ComboBoxItem Content="30 ngày gần nhất" />
+                                        <ComboBoxItem Content="365 ngày (Năm)" />
+                                    </ComboBox>
+                                    <TextBox Width="230" Text="{Binding HistorySearchText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Lọc / Tìm kiếm" Command="{Binding SearchHistoryCommand}" />
+                                </StackPanel>
+
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Xuất CSV" Command="{Binding ExportCsvCommand}" Margin="0,0,8,0" />
+                                    <Button Style="{StaticResource PrimaryButtonStyle}" Content="Xuất Excel (.xlsx)" Command="{Binding ExportExcelCommand}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Style="{StaticResource FluentCardStyle}" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <TextBlock Text="Thống kê theo Máy in (Phân biệt trang dự kiến &amp; trang thực tế)" FontWeight="Bold" Margin="0,0,0,8" />
+                                    <DataGrid ItemsSource="{Binding PrinterStats}" MaxHeight="165">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Máy in" Binding="{Binding DisplayName}" Width="*" />
+                                            <DataGridTextColumn Header="Số lệnh" Binding="{Binding JobCount}" Width="65" />
+                                            <DataGridTextColumn Header="Trang dự kiến" Binding="{Binding ExpectedPages}" Width="95" />
+                                            <DataGridTextColumn Header="Trang Spooler xác nhận" Binding="{Binding ActualPagesKnown}" Width="135" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="1" Style="{StaticResource FluentCardStyle}" Margin="8,0,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Thống kê theo Phòng ban" FontWeight="Bold" Margin="0,0,0,8" />
+                                    <DataGrid ItemsSource="{Binding DepartmentStats}" MaxHeight="165">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Phòng ban" Binding="{Binding DisplayName}" Width="*" />
+                                            <DataGridTextColumn Header="Thành công" Binding="{Binding CompletedCount}" Width="80" />
+                                            <DataGridTextColumn Header="Lỗi" Binding="{Binding FailedCount}" Width="55" />
+                                            <DataGridTextColumn Header="Tổng trang" Binding="{Binding ExpectedPages}" Width="90" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <Border Style="{StaticResource FluentCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Nhật ký Lịch sử Lệnh in Chi tiết" FontSize="15.5" FontWeight="Bold" Margin="0,0,0,8" />
+                                <DataGrid ItemsSource="{Binding HistoryJobs}" MinHeight="260">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Thời gian" Binding="{Binding CreatedAtUtc, StringFormat=dd/MM/yyyy HH:mm}" Width="125" />
+                                        <DataGridTextColumn Header="Tài liệu" Binding="{Binding DocumentName}" Width="1.5*" />
+                                        <DataGridTextColumn Header="Người dùng" Binding="{Binding UserName}" Width="95" />
+                                        <DataGridTextColumn Header="Phòng ban" Binding="{Binding Department}" Width="95" />
+                                        <DataGridTextColumn Header="Máy in" Binding="{Binding TargetPrinterName}" Width="1.2*" />
+                                        <DataGridTextColumn Header="Trang dự kiến" Binding="{Binding ExpectedRenderedPages}" Width="95" />
+                                        <DataGridTextColumn Header="Trạng thái" Binding="{Binding StatusTextVi}" Width="135" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ==================== 6. DIAGNOSTICS & AUTO-HEALING TAB ==================== -->
+                    <StackPanel Visibility="{Binding IsDiagnosticsTab, Converter={StaticResource BoolToVis}}">
+                        <Border Style="{StaticResource FluentCardStyle}" Margin="0,0,0,12">
+                            <DockPanel LastChildFill="False">
+                                <StackPanel DockPanel.Dock="Left">
+                                    <TextBlock Text="Công cụ Bảo trì, Chẩn đoán &amp; Tự phục hồi (Auto-Healing)" FontSize="18" FontWeight="Bold" />
+                                    <TextBlock Text="Kiểm tra toàn diện Spooler, SQLite WAL, Ổ cứng, Máy in Offline/USB và xuất gói báo cáo kỹ thuật"
+                                               FontSize="12" Foreground="{StaticResource TextMutedBrush}" />
+                                </StackPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Kiểm tra ngay" Command="{Binding RunDiagnosticsCommand}" Margin="0,0,8,0" />
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" Content="Khởi động lại Print Spooler an toàn" Command="{Binding SafeRestartSpoolerCommand}" Margin="0,0,8,0" />
+                                    <Button Style="{StaticResource PrimaryButtonStyle}" Content="Xuất Diagnostic Report (.json)" Command="{Binding ExportDiagnosticReportCommand}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource FluentCardStyle}" Margin="0,0,0,12">
+                            <DataGrid ItemsSource="{Binding DiagnosticChecks}" MinHeight="230">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Hạng mục kiểm tra" Binding="{Binding TitleVi}" Width="190" />
+                                    <DataGridTextColumn Header="Mức độ" Binding="{Binding Severity}" Width="80" />
+                                    <DataGridTextColumn Header="Kết quả kiểm tra" Binding="{Binding SummaryVi}" Width="1.4*" />
+                                    <DataGridTextColumn Header="Hướng dẫn khắc phục" Binding="{Binding RemediationVi}" Width="1.5*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Border>
+
+                        <Border Style="{StaticResource FluentCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Nhật ký Audit Auto-Healing" FontSize="15" FontWeight="Bold" Margin="0,0,0,8" />
+                                <DataGrid ItemsSource="{Binding AutoHealingEvents}" MaxHeight="190">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Thời điểm" Binding="{Binding TimestampUtc, StringFormat=dd/MM/yyyy HH:mm:ss}" Width="140" />
+                                        <DataGridTextColumn Header="Thành phần" Binding="{Binding Component}" Width="120" />
+                                        <DataGridTextColumn Header="Sự cố phát hiện" Binding="{Binding IssueDetectedVi}" Width="*" />
+                                        <DataGridTextColumn Header="Hành động tự phục hồi" Binding="{Binding ActionTakenVi}" Width="*" />
+                                        <DataGridCheckBoxColumn Header="Thành công" Binding="{Binding Succeeded, Mode=OneWay}" Width="85" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ==================== 7. SYSTEM SETTINGS TAB ==================== -->
+                    <Border Style="{StaticResource FluentCardStyle}" Visibility="{Binding IsSettingsTab, Converter={StaticResource BoolToVis}}">
+                        <StackPanel MaxWidth="720" HorizontalAlignment="Left">
+                            <TextBlock Text="Cấu hình Hệ thống &amp; Bảo mật Nội bộ" FontSize="18" FontWeight="Bold" Margin="0,0,0,12" />
+
+                            <TextBlock Text="Tên định danh Máy chủ:" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding ServerNameDisplay}" Margin="0,2,0,10" />
+
+                            <TextBlock Text="Địa chỉ IP LAN đang hoạt động:" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding ServerIpDisplay}" Margin="0,2,0,10" />
+
+                            <TextBlock Text="Vân tay chứng chỉ bảo mật TLS SHA-256 (Certificate Pinning):" FontWeight="SemiBold" />
+                            <TextBox Text="{Binding CertFingerprintDisplay, Mode=OneWay}" IsReadOnly="True" Margin="0,4,0,14" />
+
+                            <TextBlock Text="Hướng dẫn triển khai nhanh cho Quản trị viên:" FontWeight="Bold" Margin="0,6,0,6" />
+                            <TextBlock TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}" LineHeight="21"
+                                       Text="1. Cắm máy in USB vào máy chủ này và cài driver chính hãng (Canon/Brother/HP/Epson).&#x0a;2. Tại tab 'Quản lý máy in', kiểm tra các máy in vật lý đã bật dấu tích 'Chia sẻ'.&#x0a;3. Chạy bộ cài PhuocHao-PrintClient-Setup.exe trên máy tính nhân viên và nhập Mã ghép nối PIN 6 số hiển thị tại trang Tổng quan.&#x0a;4. Khi đóng cửa sổ Quản trị này, dịch vụ nền Phước Hào Print Server vẫn tiếp tục phục vụ nhân viên 24/7." />
+
+                            <Separator Margin="0,16" />
+                            <TextBlock Text="Tùy chọn Khởi động &amp; Khay hệ thống:" FontWeight="Bold" Margin="0,0,0,8" />
+                            <CheckBox Content="Tự động khởi động Phước Hào Print Server cùng Windows"
+                                      IsChecked="{Binding StartWithWindows}" FontWeight="Medium" Margin="0,0,0,6" />
+                            <CheckBox Content="Thu nhỏ xuống khay hệ thống (System Tray) thay vì thoát khi bấm nút đóng [X]"
+                                      IsChecked="{Binding HideToTrayOnClose}" FontWeight="Medium" Margin="0,0,0,14" />
+
+                            <Separator Margin="0,0,0,14" />
+                            <CheckBox Content="Bật Chế độ Mô phỏng Giao diện (Simulation Mode - Chỉ dùng để kiểm thử hiển thị UI, tắt trong vận hành thực tế)"
+                                      IsChecked="{Binding IsSimulationMode}" FontWeight="SemiBold" Foreground="#B45309" Margin="0,0,0,16" />
+
+                            <ui:SupportZaloCardControl />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</Window>

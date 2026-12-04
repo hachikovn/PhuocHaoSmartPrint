@@ -1,0 +1,58 @@
+<UserControl x:Class="Shared.UI.SupportZaloCardControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+    <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="14">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                <TextBlock Text="Thông tin Tác giả &amp; Hỗ trợ Kỹ thuật" FontSize="14.5" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,6" />
+                <TextBlock FontSize="12.8" Foreground="#334155" Margin="0,0,0,3">
+                    <Run Text="Tác giả phát triển: " Foreground="#64748B" />
+                    <Run Text="Đỗ Hồng Minh" FontWeight="Bold" Foreground="#0F172A" />
+                </TextBlock>
+                <TextBlock FontSize="12.8" Foreground="#334155" Margin="0,0,0,10">
+                    <Run Text="Hotline / Zalo hỗ trợ: " Foreground="#64748B" />
+                    <Run Text="0965 924 444" FontWeight="Bold" Foreground="#20409A" />
+                </TextBlock>
+
+                <WrapPanel>
+                    <Button x:Name="BtnOpenZalo"
+                            Background="#0068FF"
+                            Foreground="White"
+                            FontWeight="SemiBold"
+                            FontSize="12.5"
+                            Padding="12,6"
+                            Margin="0,0,8,4"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Click="OnOpenZaloClicked"
+                            Content="Nhắn Zalo Hỗ trợ (0965 924 444)" />
+                    <Button x:Name="BtnOpenGitHub"
+                            Background="White"
+                            Foreground="#334155"
+                            BorderBrush="#CBD5E1"
+                            BorderThickness="1"
+                            FontSize="12"
+                            Padding="10,6"
+                            Margin="0,0,0,4"
+                            Cursor="Hand"
+                            Click="OnOpenGitHubClicked"
+                            Content="Trang phát hành GitHub" />
+                </WrapPanel>
+            </StackPanel>
+
+            <Border Grid.Column="1" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="6" HorizontalAlignment="Right">
+                <StackPanel HorizontalAlignment="Center">
+                    <Image x:Name="QrImage" Width="96" Height="96" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                    <TextBlock Text="Quét QR Zalo" FontSize="10.5" FontWeight="SemiBold" Foreground="#20409A" HorizontalAlignment="Center" Margin="0,3,0,0" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</UserControl>

@@ -1,0 +1,461 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Client.Service;
+using Shared.Contracts;
+using Shared.Core;
+using Shared.UI;
+
+namespace Client.Desktop.ViewModels;
+
+public sealed class PrintDialogViewModel : ObservableObject
+{
+    private readonly ClientRuntimeEngine _engine;
+    private readonly CapturedJobMetadataDto _captured;
+    private readonly Action<bool> _closeWindowCallback;
+
+    private PrinterInfoDto? _selectedPrinter;
+    private PaperSizeOptionDto? _selectedPaper;
+    private PaperBinOptionDto? _selectedBin;
+    private PrintResolutionOptionDto? _selectedResolution;
+
+    private bool _isPortrait = true;
+    private int _copies = 1;
+    private bool _collate = true;
+    private int _duplexIndex; // 0=Simplex, 1=LongEdge, 2=ShortEdge
+    private int _colorIndex;  // 0=Monochrome, 1=Color
+    private int _fitModeIndex; // 0=FitToPrintable, 1=ActualSize, 2=ShrinkOversize, 3=CustomScale
+    private double _customScalePercent = 100.0;
+    private bool _centerOnPage = true;
+    private bool _autoRotate = true;
+
+    private bool _useAllPages = true;
+    private string _customPageRange = "";
+    private int _pageSubsetIndex; // 0=All, 1=Odd, 2=Even
+
+    private int _currentPageNumber = 1;
+    private double _zoomPercent = 100.0;
+    private BitmapSource? _previewImage;
+    private double _previewCanvasWidth = 420;
+    private double _previewCanvasHeight = 594;
+
+    private bool _isConnected;
+    private string _connectionBadgeText = "Đang kiểm tra máy chủ...";
+    private bool _isFromOfflineCache;
+    private string? _offlineWarningText;
+    private bool _hasClippingWarning;
+    private string? _clippingWarningText;
+    private string _dimensionsSummaryText = "";
+    private string? _validationErrorText;
+
+    public ObservableCollection<PrinterInfoDto> Printers { get; } = new();
+    public ObservableCollection<PaperSizeOptionDto> PaperSizes { get; } = new();
+    public ObservableCollection<PaperBinOptionDto> PaperBins { get; } = new();
+    public ObservableCollection<PrintResolutionOptionDto> Resolutions { get; } = new();
+
+    public string DocumentTitle => _captured.DocumentName;
+    public int TotalPages => _captured.SourcePageCount;
+    public string AllPagesLabel => $"Tất cả trang (1 - {_captured.SourcePageCount})";
+    public string FooterMetaText =>
+        $"{_captured.SourcePageCount} trang • {FormatBytes(_captured.FileSizeBytes)} • Khổ gốc: {_captured.SourceWidthMm:0.#}×{_captured.SourceHeightMm:0.#} mm";
+
+    public bool IsConnected { get => _isConnected; set => SetProperty(ref _isConnected, value); }
+    public string ConnectionBadgeText { get => _connectionBadgeText; set => SetProperty(ref _connectionBadgeText, value); }
+    public bool IsFromOfflineCache { get => _isFromOfflineCache; set => SetProperty(ref _isFromOfflineCache, value); }
+    public string? OfflineWarningText { get => _offlineWarningText; set => SetProperty(ref _offlineWarningText, value); }
+    public bool HasClippingWarning { get => _hasClippingWarning; set => SetProperty(ref _hasClippingWarning, value); }
+    public string? ClippingWarningText { get => _clippingWarningText; set => SetProperty(ref _clippingWarningText, value); }
+    public string DimensionsSummaryText { get => _dimensionsSummaryText; set => SetProperty(ref _dimensionsSummaryText, value); }
+    public string? ValidationErrorText { get => _validationErrorText; set => SetProperty(ref _validationErrorText, value); }
+
+    public PrinterInfoDto? SelectedPrinter
+    {
+        get => _selectedPrinter;
+        set
+        {
+            if (SetProperty(ref _selectedPrinter, value))
+            {
+                ApplySelectedPrinterCapabilities();
+                OnPropertyChanged(nameof(SupportsDuplex));
+                OnPropertyChanged(nameof(SupportsColor));
+                OnPropertyChanged(nameof(PrinterStatusLabel));
+                _ = RenderPreviewAsync();
+            }
+        }
+    }
+
+    public bool SupportsDuplex => SelectedPrinter?.Capabilities.SupportsDuplex ?? false;
+    public bool SupportsColor => SelectedPrinter?.Capabilities.SupportsColor ?? false;
+    public string PrinterStatusLabel => SelectedPrinter is null
+        ? "Chưa có máy in khả dụng"
+        : $"{SelectedPrinter.StatusTextVi} • Phòng: {SelectedPrinter.Department}";
+
+    public PaperSizeOptionDto? SelectedPaper
+    {
+        get => _selectedPaper;
+        set
+        {
+            if (SetProperty(ref _selectedPaper, value))
+                _ = RenderPreviewAsync();
+        }
+    }
+
+    public PaperBinOptionDto? SelectedBin { get => _selectedBin; set => SetProperty(ref _selectedBin, value); }
+    public PrintResolutionOptionDto? SelectedResolution { get => _selectedResolution; set => SetProperty(ref _selectedResolution, value); }
+
+    public bool IsPortrait
+    {
+        get => _isPortrait;
+        set
+        {
+            if (SetProperty(ref _isPortrait, value))
+            {
+                OnPropertyChanged(nameof(IsLandscape));
+                _ = RenderPreviewAsync();
+            }
+        }
+    }
+
+    public bool IsLandscape
+    {
+        get => !_isPortrait;
+        set => IsPortrait = !value;
+    }
+
+    public int Copies
+    {
+        get => _copies;
+        set
+        {
+            int max = SelectedPrinter?.Capabilities.MaxCopies ?? 99;
+            SetProperty(ref _copies, Math.Clamp(value, 1, max));
+        }
+    }
+
+    public bool Collate { get => _collate; set => SetProperty(ref _collate, value); }
+    public int DuplexIndex { get => _duplexIndex; set => SetProperty(ref _duplexIndex, SupportsDuplex ? value : 0); }
+    public int ColorIndex { get => _colorIndex; set => SetProperty(ref _colorIndex, SupportsColor ? value : 0); }
+
+    public int FitModeIndex
+    {
+        get => _fitModeIndex;
+        set
+        {
+            if (SetProperty(ref _fitModeIndex, value))
+            {
+                OnPropertyChanged(nameof(IsCustomScaleSelected));
+                _ = RenderPreviewAsync();
+            }
+        }
+    }
+
+    public bool IsCustomScaleSelected => FitModeIndex == 3;
+
+    public double CustomScalePercent
+    {
+        get => _customScalePercent;
+        set
+        {
+            if (SetProperty(ref _customScalePercent, Math.Clamp(value, 10, 400)))
+                _ = RenderPreviewAsync();
+        }
+    }
+
+    public bool CenterOnPage
+    {
+        get => _centerOnPage;
+        set { if (SetProperty(ref _centerOnPage, value)) _ = RenderPreviewAsync(); }
+    }
+
+    public bool AutoRotate
+    {
+        get => _autoRotate;
+        set { if (SetProperty(ref _autoRotate, value)) _ = RenderPreviewAsync(); }
+    }
+
+    public bool UseAllPages
+    {
+        get => _useAllPages;
+        set
+        {
+            if (SetProperty(ref _useAllPages, value))
+                OnPropertyChanged(nameof(UseCustomPages));
+        }
+    }
+
+    public bool UseCustomPages
+    {
+        get => !_useAllPages;
+        set => UseAllPages = !value;
+    }
+
+    public string CustomPageRange { get => _customPageRange; set => SetProperty(ref _customPageRange, value); }
+    public int PageSubsetIndex { get => _pageSubsetIndex; set => SetProperty(ref _pageSubsetIndex, value); }
+
+    public int CurrentPageNumber
+    {
+        get => _currentPageNumber;
+        set
+        {
+            var clamped = Math.Clamp(value, 1, Math.Max(1, TotalPages));
+            if (SetProperty(ref _currentPageNumber, clamped))
+                _ = RenderPreviewAsync();
+        }
+    }
+
+    public double ZoomPercent
+    {
+        get => _zoomPercent;
+        set
+        {
+            if (SetProperty(ref _zoomPercent, Math.Clamp(value, 40, 250)))
+                UpdatePreviewDimensions();
+        }
+    }
+
+    public BitmapSource? PreviewImage { get => _previewImage; set => SetProperty(ref _previewImage, value); }
+    public double PreviewCanvasWidth { get => _previewCanvasWidth; set => SetProperty(ref _previewCanvasWidth, value); }
+    public double PreviewCanvasHeight { get => _previewCanvasHeight; set => SetProperty(ref _previewCanvasHeight, value); }
+
+    public RelayCommand PrevPageCommand { get; }
+    public RelayCommand NextPageCommand { get; }
+    public RelayCommand IncreaseCopiesCommand { get; }
+    public RelayCommand DecreaseCopiesCommand { get; }
+    public RelayCommand ZoomInCommand { get; }
+    public RelayCommand ZoomOutCommand { get; }
+    public RelayCommand FitPageZoomCommand { get; }
+    public RelayCommand FitWidthZoomCommand { get; }
+    public RelayCommand OpenSettingsWindowCommand { get; }
+    public AsyncRelayCommand SubmitPrintCommand { get; }
+    public AsyncRelayCommand CancelPrintCommand { get; }
+
+    public PrintDialogViewModel(
+        ClientRuntimeEngine engine,
+        CapturedJobMetadataDto captured,
+        Action<bool> closeWindowCallback)
+    {
+        _engine = engine;
+        _captured = captured;
+        _closeWindowCallback = closeWindowCallback;
+        _isPortrait = captured.SourceOrientation == PageOrientationMode.Portrait;
+
+        PrevPageCommand = new RelayCommand(() => CurrentPageNumber--);
+        NextPageCommand = new RelayCommand(() => CurrentPageNumber++);
+        IncreaseCopiesCommand = new RelayCommand(() => Copies++);
+        DecreaseCopiesCommand = new RelayCommand(() => Copies--);
+        ZoomInCommand = new RelayCommand(() => ZoomPercent += 20);
+        ZoomOutCommand = new RelayCommand(() => ZoomPercent -= 20);
+        FitPageZoomCommand = new RelayCommand(() => ZoomPercent = 100);
+        FitWidthZoomCommand = new RelayCommand(() => ZoomPercent = 135);
+        OpenSettingsWindowCommand = new RelayCommand(OpenSettingsDialog);
+        SubmitPrintCommand = new AsyncRelayCommand(SubmitConfirmedPrintAsync);
+        CancelPrintCommand = new AsyncRelayCommand(CancelAndCloseAsync);
+    }
+
+    public async Task InitializeAsync()
+    {
+        var settings = await _engine.GetSettingsAsync();
+        var fetch = await _engine.FetchAvailablePrintersAsync();
+
+        IsConnected = !fetch.IsFromOfflineCache && _engine.IsConnectedToServer;
+        IsFromOfflineCache = fetch.IsFromOfflineCache;
+        OfflineWarningText = fetch.WarningMessageVi;
+        ConnectionBadgeText = IsConnected ? _engine.ConnectionSummaryVi : "Offline — Hàng đợi cục bộ";
+
+        Printers.Clear();
+        foreach (var p in fetch.Printers)
+            Printers.Add(p);
+
+        SelectedPrinter = Printers.FirstOrDefault(p => p.Id == settings.PreferredPrinterId)
+                          ?? Printers.FirstOrDefault(p => p.IsDefault)
+                          ?? Printers.FirstOrDefault();
+
+        // Restore saved options for the selected printer if available
+        if (SelectedPrinter is not null)
+        {
+            var last = _engine.GetSavedTicketForPrinter(settings, SelectedPrinter.Id);
+            if (last is not null)
+            {
+                var matchingPaper = PaperSizes.FirstOrDefault(x => x.PaperId == last.PaperId);
+                if (matchingPaper is not null) SelectedPaper = matchingPaper;
+                ColorIndex = SupportsColor && last.ColorMode == ColorOutputMode.Color ? 1 : 0;
+                DuplexIndex = SupportsDuplex ? last.Duplex switch
+                {
+                    DuplexMode.VerticalLongEdge => 1,
+                    DuplexMode.HorizontalShortEdge => 2,
+                    _ => 0
+                } : 0;
+            }
+        }
+
+        await RenderPreviewAsync();
+    }
+
+    private void ApplySelectedPrinterCapabilities()
+    {
+        PaperSizes.Clear();
+        PaperBins.Clear();
+        Resolutions.Clear();
+
+        if (SelectedPrinter is null)
+            return;
+
+        foreach (var ps in SelectedPrinter.Capabilities.PaperSizes)
+            PaperSizes.Add(ps);
+        foreach (var b in SelectedPrinter.Capabilities.PaperBins)
+            PaperBins.Add(b);
+        foreach (var r in SelectedPrinter.Capabilities.Resolutions)
+            Resolutions.Add(r);
+
+        SelectedPaper = PaperSizes.FirstOrDefault(p => p.IsDefault) ?? PaperSizes.FirstOrDefault();
+        SelectedBin = PaperBins.FirstOrDefault();
+        SelectedResolution = Resolutions.FirstOrDefault(r => r.DpiX == 300) ?? Resolutions.FirstOrDefault();
+
+        if (!SupportsDuplex) DuplexIndex = 0;
+        if (!SupportsColor) ColorIndex = 0;
+    }
+
+    public async Task RenderPreviewAsync()
+    {
+        if (!File.Exists(_captured.LocalPdfPath))
+            return;
+
+        int pageIdx = Math.Clamp(CurrentPageNumber - 1, 0, Math.Max(0, TotalPages - 1));
+        double targetWMm = SelectedPaper?.WidthMm ?? 210;
+        double targetHMm = SelectedPaper?.HeightMm ?? 297;
+        var outOrientation = IsPortrait ? PageOrientationMode.Portrait : PageOrientationMode.Landscape;
+        var fitMode = (PageFitMode)FitModeIndex;
+        var hwMargins = SelectedPrinter?.Capabilities.DefaultPrintableArea;
+
+        var (srcWMm, srcHMm) = PdfDocumentService.GetPageSizeMm(_captured.LocalPdfPath, pageIdx);
+        var placement = PageLayoutCalculator.ComputePlacement(
+            srcWMm,
+            srcHMm,
+            targetWMm,
+            targetHMm,
+            hwMargins,
+            outOrientation,
+            fitMode,
+            CustomScalePercent,
+            CenterOnPage,
+            AutoRotate);
+
+        HasClippingWarning = placement.HasClippingRisk;
+        ClippingWarningText = placement.ClippingWarningVi;
+        DimensionsSummaryText = $"Nguồn: {srcWMm:0.#}×{srcHMm:0.#} mm  →  Giấy đích: {placement.PaperWidthMm:0.#}×{placement.PaperHeightMm:0.#} mm ({placement.EffectiveScaleRatio * 100:0}%)";
+
+        UpdatePreviewDimensions(placement.PaperWidthMm, placement.PaperHeightMm);
+
+        // Render page bitmap off UI thread for buttery-smooth responsiveness
+        var bmp = await Task.Run(() =>
+        {
+            int pxW = Math.Clamp((int)Math.Round(placement.PaperWidthMm * 3.6), 320, 1400);
+            int pxH = Math.Clamp((int)Math.Round(placement.PaperHeightMm * 3.6), 320, 1400);
+            return PdfDocumentService.RenderPageBgra(
+                _captured.LocalPdfPath,
+                pageIdx,
+                pxW,
+                pxH,
+                rotate90Degrees: placement.RotateSource90Degrees,
+                forPrinting: false);
+        });
+
+        var bitmapSource = BitmapSource.Create(
+            bmp.WidthPx,
+            bmp.HeightPx,
+            96,
+            96,
+            PixelFormats.Bgra32,
+            null,
+            bmp.BgraPixels,
+            bmp.StrideBytes);
+        bitmapSource.Freeze();
+        PreviewImage = bitmapSource;
+    }
+
+    private void UpdatePreviewDimensions(double? paperWMm = null, double? paperHMm = null)
+    {
+        double wMm = paperWMm ?? (IsPortrait ? (SelectedPaper?.WidthMm ?? 210) : (SelectedPaper?.HeightMm ?? 297));
+        double hMm = paperHMm ?? (IsPortrait ? (SelectedPaper?.HeightMm ?? 297) : (SelectedPaper?.WidthMm ?? 210));
+        double scale = ZoomPercent / 100.0;
+        PreviewCanvasWidth = Math.Round(wMm * 1.95 * scale);
+        PreviewCanvasHeight = Math.Round(hMm * 1.95 * scale);
+    }
+
+    private async Task SubmitConfirmedPrintAsync()
+    {
+        ValidationErrorText = null;
+        if (SelectedPrinter is null)
+        {
+            ValidationErrorText = "Chưa có máy in đích nào. Vui lòng nhấn biểu tượng Cài đặt (góc phải trên) để ghép nối với Máy chủ.";
+            return;
+        }
+
+        string rangeExpr = UseAllPages ? "" : CustomPageRange.Trim();
+        var subset = (PageSubsetMode)PageSubsetIndex;
+        var (rangeValid, rangeErr, _) = PageRangeParser.Parse(rangeExpr, TotalPages, subset);
+        if (!rangeValid)
+        {
+            ValidationErrorText = rangeErr;
+            return;
+        }
+
+        var duplex = DuplexIndex switch
+        {
+            1 => DuplexMode.VerticalLongEdge,
+            2 => DuplexMode.HorizontalShortEdge,
+            _ => DuplexMode.Simplex
+        };
+
+        var ticket = new PrintTicketDto(
+            SelectedPrinter.Id,
+            SelectedPrinter.FriendlyName,
+            SelectedPaper?.PaperId ?? 9,
+            SelectedPaper?.DisplayName ?? "A4 (210 × 297 mm)",
+            SelectedPaper?.WidthMm ?? 210,
+            SelectedPaper?.HeightMm ?? 297,
+            IsPortrait ? PageOrientationMode.Portrait : PageOrientationMode.Landscape,
+            Copies,
+            Collate,
+            SupportsDuplex ? duplex : DuplexMode.Simplex,
+            SupportsColor && ColorIndex == 1 ? ColorOutputMode.Color : ColorOutputMode.Monochrome,
+            SelectedBin?.BinId ?? 0,
+            SelectedResolution?.DpiX ?? 300,
+            SelectedResolution?.DpiY ?? 300,
+            (PageFitMode)FitModeIndex,
+            CustomScalePercent,
+            CenterOnPage,
+            AutoRotate,
+            rangeExpr,
+            subset);
+
+        var (ok, msg) = await _engine.ConfirmAndEnqueueJobAsync(_captured.JobId, ticket);
+        if (!ok)
+        {
+            ValidationErrorText = msg;
+            return;
+        }
+
+        _closeWindowCallback(true);
+    }
+
+    private async Task CancelAndCloseAsync()
+    {
+        await _engine.CancelCapturedOrOfflineJobAsync(_captured.JobId);
+        _closeWindowCallback(false);
+    }
+
+    private void OpenSettingsDialog()
+    {
+        var win = new ClientSettingsAndQueueWindow(_engine) { HideOnCloseInsteadOfDestroy = false };
+        win.ShowDialog();
+        _ = InitializeAsync();
+    }
+
+    private static string FormatBytes(long bytes) =>
+        bytes >= 1024 * 1024
+            ? $"{bytes / (1024.0 * 1024.0):0.00} MB"
+            : $"{Math.Max(1, bytes / 1024)} KB";
+}

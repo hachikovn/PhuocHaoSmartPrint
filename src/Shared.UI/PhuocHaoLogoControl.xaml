@@ -1,0 +1,16 @@
+<UserControl x:Class="Shared.UI.PhuocHaoLogoControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+    <Border x:Name="PillContainer"
+            Background="White"
+            CornerRadius="6"
+            Padding="8,4">
+        <Image Source="pack://application:,,,/Shared.UI;component/Assets/Logo-PhuocHao-Tonghop-Final.png"
+               Stretch="Uniform"
+               HorizontalAlignment="Left"
+               VerticalAlignment="Center"
+               RenderOptions.BitmapScalingMode="HighQuality" />
+    </Border>
+</UserControl>
