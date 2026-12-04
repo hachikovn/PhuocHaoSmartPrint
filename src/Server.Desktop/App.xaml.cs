@@ -3,6 +3,8 @@ using System.IO;
 using System.Windows;
 using Server.Desktop.Services;
 using Server.Desktop.ViewModels;
+using Shared.Contracts;
+using Shared.Core;
 using Forms = System.Windows.Forms;
 
 namespace Server.Desktop;
@@ -29,6 +31,15 @@ public partial class App : System.Windows.Application
         DispatcherUnhandledException += (_, args) =>
         {
             args.Handled = true;
+            try
+            {
+                var logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhuocHaoSmartPrint");
+                Directory.CreateDirectory(logDir);
+                File.AppendAllText(Path.Combine(logDir, "server-desktop-error.log"),
+                    $"[{DateTimeOffset.Now:o}] {args.Exception}\n\n");
+            }
+            catch { }
+
             System.Windows.MessageBox.Show(
                 $"Lỗi giao diện Quản trị:\n{args.Exception.Message}",
                 "Phước Hào Print Server",
@@ -64,10 +75,9 @@ public partial class App : System.Windows.Application
 
         _apiService = new ServerAdminApiService();
         _viewModel = new ServerMainViewModel(_apiService);
-        _mainWindow = new MainWindow { DataContext = _viewModel };
-        _mainWindow.Closing += OnMainWindowClosing;
 
         InitializeServerTrayIcon();
+        EnsureMainWindowCreated();
 
         if (!isAutoStart)
         {
@@ -111,6 +121,16 @@ public partial class App : System.Windows.Application
         menu.Items.Add("Bảo trì & Chẩn đoán", null, (_, _) => ShowAndActivateMainWindow("Diagnostics"));
         menu.Items.Add("Cấu hình hệ thống", null, (_, _) => ShowAndActivateMainWindow("Settings"));
         menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("Kiểm tra cập nhật phần mềm...", null, (_, _) =>
+        {
+            ShowAndActivateMainWindow("Overview");
+            _viewModel?.CheckForUpdatesCommand.Execute(null);
+        });
+        menu.Items.Add($"Hỗ trợ Zalo: {BrandConstants.AuthorName} ({BrandConstants.SupportPhoneFormatted})", null, (_, _) =>
+        {
+            SupportContactHelper.OpenZaloSupportInBrowser();
+        });
+        menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Thoát hoàn toàn giao diện Quản trị", null, (_, _) =>
         {
             _allowTrueExit = true;
@@ -128,8 +148,21 @@ public partial class App : System.Windows.Application
         _notifyIcon.DoubleClick += (_, _) => ShowAndActivateMainWindow();
     }
 
+    private void EnsureMainWindowCreated()
+    {
+        if (_mainWindow is not null || _viewModel is null)
+            return;
+
+        var win = new MainWindow();
+        win.Closing += OnMainWindowClosing;
+        win.Closed += (_, _) => _mainWindow = null;
+        win.DataContext = _viewModel;
+        _mainWindow = win;
+    }
+
     private void ShowAndActivateMainWindow(string? switchToTab = null)
     {
+        EnsureMainWindowCreated();
         if (_mainWindow is null) return;
         if (!string.IsNullOrWhiteSpace(switchToTab) && _viewModel is not null)
             _viewModel.ActiveTab = switchToTab;

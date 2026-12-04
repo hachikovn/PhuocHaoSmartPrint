@@ -1,5 +1,11 @@
 # LỊCH SỬ THAY ĐỔI (CHANGELOG)
 
+## [1.1.1] — 2026-12-04
+
+### Bản vá Lỗi Binding XAML `<Run>` trên Giao diện Quản trị Server (`Server.Desktop`)
+- Khắc phục triệt để lỗi WPF `TwoWay binding cannot work on read-only property 'CurrentVersionDisplay'` (do phần tử `<Run Text="{Binding ...}"/>` của WPF mặc định dùng `TwoWay`) bằng cách thiết lập `Mode=OneWay` tường minh cho toàn bộ 15 thẻ `<Run>` trong `MainWindow.xaml`.
+- Tăng cường độ an toàn khởi tạo cửa sổ `EnsureMainWindowCreated()` trong `Server.Desktop/App.xaml.cs` để biểu tượng khay hệ thống luôn mở lại được cửa sổ Quản trị trong mọi tình huống.
+
 ## [1.1.0] — 2026-12-04
 
 ### Cơ chế Tự động Kiểm tra & Cập nhật Phiên bản Mới, Thẻ Thông tin Kết nối, Hỗ trợ QR Zalo & Tự phục hồi IP Động 3 Lớp

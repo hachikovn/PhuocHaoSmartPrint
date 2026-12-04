@@ -97,16 +97,16 @@
                     <StackPanel>
                         <TextBlock Text="Thông tin Máy chủ" Foreground="#93C5FD" FontSize="11.5" FontWeight="SemiBold" />
                         <TextBlock Foreground="White" FontSize="11.2" Margin="0,4,0,0" TextWrapping="Wrap">
-                            <Run Text="IP: " Foreground="#93C5FD" /><Run Text="{Binding ServerIpDisplay}" />
+                            <Run Text="IP: " Foreground="#93C5FD" /><Run Text="{Binding ServerIpDisplay, Mode=OneWay}" />
                         </TextBlock>
                         <TextBlock Foreground="White" FontSize="11.2" Margin="0,2,0,0">
-                            <Run Text="Tên máy: " Foreground="#93C5FD" /><Run Text="{Binding HostEndpointDisplay}" />
+                            <Run Text="Tên máy: " Foreground="#93C5FD" /><Run Text="{Binding HostEndpointDisplay, Mode=OneWay}" />
                         </TextBlock>
                         <TextBlock Foreground="White" FontSize="11.2" Margin="0,2,0,0">
-                            <Run Text="Uptime: " Foreground="#93C5FD" /><Run Text="{Binding UptimeDisplay}" />
+                            <Run Text="Uptime: " Foreground="#93C5FD" /><Run Text="{Binding UptimeDisplay, Mode=OneWay}" />
                         </TextBlock>
                         <TextBlock Foreground="#94A3B8" FontSize="10.2" Margin="0,6,0,0" TextWrapping="Wrap">
-                            <Run Text="{Binding CurrentVersionDisplay}" FontWeight="SemiBold" />
+                            <Run Text="{Binding CurrentVersionDisplay, Mode=OneWay}" FontWeight="SemiBold" />
                             <Run Text=" • Tác giả: Đỗ Hồng Minh" />
                         </TextBlock>
                         <TextBlock Text="Zalo hỗ trợ: 0965 924 444" Foreground="#60A5FA" FontSize="10.5" FontWeight="SemiBold"
@@ -191,7 +191,7 @@
                                     <TextBlock Text="Máy in chia sẻ" Foreground="#1E40AF" FontSize="12.5" FontWeight="SemiBold" />
                                     <TextBlock Text="{Binding TotalPrintersCount}" FontSize="28" FontWeight="Bold" Foreground="#0F172A" Margin="0,4" />
                                     <TextBlock FontSize="12" Foreground="#15803D" FontWeight="Medium">
-                                        <Run Text="● " /><Run Text="{Binding ReadyPrintersCount}" /><Run Text=" máy in sẵn sàng" />
+                                        <Run Text="● " /><Run Text="{Binding ReadyPrintersCount, Mode=OneWay}" /><Run Text=" máy in sẵn sàng" />
                                     </TextBlock>
                                 </StackPanel>
                             </Border>
@@ -201,7 +201,7 @@
                                     <TextBlock Text="Máy Client kết nối" Foreground="#5B21B6" FontSize="12.5" FontWeight="SemiBold" />
                                     <TextBlock Text="{Binding OnlineClientsCount}" FontSize="28" FontWeight="Bold" Foreground="#0F172A" Margin="0,4" />
                                     <TextBlock FontSize="12" Foreground="#475569">
-                                        <Run Text="Tổng đã ghép nối: " /><Run Text="{Binding TotalClientsCount}" /><Run Text=" máy" />
+                                        <Run Text="Tổng đã ghép nối: " /><Run Text="{Binding TotalClientsCount, Mode=OneWay}" /><Run Text=" máy" />
                                     </TextBlock>
                                 </StackPanel>
                             </Border>
@@ -211,7 +211,7 @@
                                     <TextBlock Text="Hàng đợi đang xử lý" Foreground="#B45309" FontSize="12.5" FontWeight="SemiBold" />
                                     <TextBlock Text="{Binding QueuedJobsCount}" FontSize="28" FontWeight="Bold" Foreground="#0F172A" Margin="0,4" />
                                     <TextBlock FontSize="12" Foreground="#475569">
-                                        <Run Text="Tổng lệnh hôm nay: " /><Run Text="{Binding JobsTodayCount}" />
+                                        <Run Text="Tổng lệnh hôm nay: " /><Run Text="{Binding JobsTodayCount, Mode=OneWay}" />
                                     </TextBlock>
                                 </StackPanel>
                             </Border>
@@ -221,7 +221,7 @@
                                     <TextBlock Text="Đã in thành công hôm nay" Foreground="#047857" FontSize="12.5" FontWeight="SemiBold" />
                                     <TextBlock Text="{Binding CompletedTodayCount}" FontSize="28" FontWeight="Bold" Foreground="#0F172A" Margin="0,4" />
                                     <TextBlock FontSize="12" Foreground="#DC2626">
-                                        <Run Text="Lỗi hôm nay: " /><Run Text="{Binding FailedTodayCount}" />
+                                        <Run Text="Lỗi hôm nay: " /><Run Text="{Binding FailedTodayCount, Mode=OneWay}" />
                                     </TextBlock>
                                 </StackPanel>
                             </Border>
@@ -265,11 +265,11 @@
                                             <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
                                                 <TextBlock FontSize="12.2" Foreground="#334155">
                                                     <Run Text="IP Máy chủ: " Foreground="#64748B" />
-                                                    <Run Text="{Binding PrimaryEndpointDisplay}" FontWeight="Bold" Foreground="#0F172A" />
+                                                    <Run Text="{Binding PrimaryEndpointDisplay, Mode=OneWay}" FontWeight="Bold" Foreground="#0F172A" />
                                                 </TextBlock>
                                                 <TextBlock FontSize="11.5" Foreground="#475569" Margin="0,1,0,0">
                                                     <Run Text="Hostname cố định: " Foreground="#64748B" />
-                                                    <Run Text="{Binding HostEndpointDisplay}" FontWeight="SemiBold" />
+                                                    <Run Text="{Binding HostEndpointDisplay, Mode=OneWay}" FontWeight="SemiBold" />
                                                 </TextBlock>
                                             </StackPanel>
                                             <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButtonStyle}" Content="Sao chép IP"
@@ -413,9 +413,9 @@
                                 <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
                                     <StackPanel>
                                         <TextBlock Text="Khả năng phần cứng đọc từ Driver:" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />
-                                        <TextBlock FontSize="12"><Run Text="• In hai mặt tự động (Duplex): " /><Run Text="{Binding SelectedPrinter.Capabilities.SupportsDuplex}" FontWeight="SemiBold" /></TextBlock>
-                                        <TextBlock FontSize="12"><Run Text="• Hỗ trợ in màu: " /><Run Text="{Binding SelectedPrinter.Capabilities.SupportsColor}" FontWeight="SemiBold" /></TextBlock>
-                                        <TextBlock FontSize="12"><Run Text="• Số bản tối đa phần cứng: " /><Run Text="{Binding SelectedPrinter.Capabilities.MaxCopies}" FontWeight="SemiBold" /></TextBlock>
+                                        <TextBlock FontSize="12"><Run Text="• In hai mặt tự động (Duplex): " /><Run Text="{Binding SelectedPrinter.Capabilities.SupportsDuplex, Mode=OneWay}" FontWeight="SemiBold" /></TextBlock>
+                                        <TextBlock FontSize="12"><Run Text="• Hỗ trợ in màu: " /><Run Text="{Binding SelectedPrinter.Capabilities.SupportsColor, Mode=OneWay}" FontWeight="SemiBold" /></TextBlock>
+                                        <TextBlock FontSize="12"><Run Text="• Số bản tối đa phần cứng: " /><Run Text="{Binding SelectedPrinter.Capabilities.MaxCopies, Mode=OneWay}" FontWeight="SemiBold" /></TextBlock>
                                         <TextBlock FontSize="11.5" Foreground="#B45309" TextWrapping="Wrap" Margin="0,4,0,0"
                                                    Text="{Binding SelectedPrinter.ExclusionReason}" />
                                     </StackPanel>
@@ -525,8 +525,8 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Margin="0,0,16,0">
                                     <TextBlock Text="Chi tiết lệnh in đang chọn &amp; Mô tả lỗi" FontWeight="Bold" FontSize="14.5" Margin="0,0,0,6" />
-                                    <TextBlock FontSize="12.5"><Run Text="Job UUID: " Foreground="#64748B" /><Run Text="{Binding SelectedQueueJob.JobId}" FontWeight="SemiBold" /></TextBlock>
-                                    <TextBlock FontSize="12.5"><Run Text="SHA-256: " Foreground="#64748B" /><Run Text="{Binding SelectedQueueJob.Sha256Checksum}" /></TextBlock>
+                                    <TextBlock FontSize="12.5"><Run Text="Job UUID: " Foreground="#64748B" /><Run Text="{Binding SelectedQueueJob.JobId, Mode=OneWay}" FontWeight="SemiBold" /></TextBlock>
+                                    <TextBlock FontSize="12.5"><Run Text="SHA-256: " Foreground="#64748B" /><Run Text="{Binding SelectedQueueJob.Sha256Checksum, Mode=OneWay}" /></TextBlock>
                                     <TextBlock FontSize="12.5" Foreground="#B91C1C" TextWrapping="Wrap" Margin="0,4,0,2" Text="{Binding SelectedQueueJob.ErrorMessageVi}" />
                                     <TextBlock FontSize="12" Foreground="#B45309" TextWrapping="Wrap" Text="{Binding SelectedQueueJob.RemediationHintVi}" />
 

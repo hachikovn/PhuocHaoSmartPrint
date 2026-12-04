@@ -1,10 +1,10 @@
 {
-    "version":  "1.1.0",
-    "publishedAtUtc":  "2026-12-04T09:54:57.1166397+00:00",
-    "releaseNotesVi":  "Cập nhật tính năng tự động nâng cấp phiên bản mới, thẻ Thông tin kết nối (IP/Hostname + PIN), hỗ trợ kỹ thuật Zalo QR (Đỗ Hồng Minh - 0965 924 444) và tự động kết nối lại 3 lớp khi đổi IP động DHCP.",
-    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.0/PhuocHao-PrintServer-Setup.exe",
-    "serverInstallerSha256":  "7e99c29a0607601a61f0dbe23b21c592fd986775cced9d00cdd24343e8a984fc",
-    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.0/PhuocHao-PrintClient-Setup.exe",
-    "clientInstallerSha256":  "de9abae1c794e69ba89ff160e370f479ce5a40624d56b77d00786eefa88aab49",
-    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.0"
+    "version":  "1.1.1",
+    "publishedAtUtc":  "2026-12-04T10:17:03.0966632+00:00",
+    "releaseNotesVi":  "Bản vá v1.1.1: Khắc phục triệt để lỗi binding Mode=OneWay trên thẻ Run trong giao diện Quản trị Server (MainWindow.xaml) và tăng độ ổn định mở cửa sổ từ khay hệ thống.",
+    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.1/PhuocHao-PrintServer-Setup.exe",
+    "serverInstallerSha256":  "55ba4b0d162105923eeae23e0fa185c6dc43091025d0f745f601f9acd2b758f1",
+    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.1/PhuocHao-PrintClient-Setup.exe",
+    "clientInstallerSha256":  "339f396746842390fe6f15437e5fa9a19fb230be962a20805a2a2ff1bcbf549f",
+    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.1"
 }

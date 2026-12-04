@@ -27,7 +27,7 @@ $newVer = $manifest.version
 $tagName = "v$newVer"
 
 Write-Host "`n=== COMMITTING & PUSHING $tagName TO GITHUB ===" -ForegroundColor Cyan
-git add Directory.Build.props src/Shared.Contracts/Enums.cs installers/server/PhuocHaoServer.iss installers/client/PhuocHaoClient.iss release-manifest.json
+git add -A
 git commit -m "chore(release): publish Phuoc Hao Smart Print $tagName"
 git tag -f $tagName
 git push origin main --tags
