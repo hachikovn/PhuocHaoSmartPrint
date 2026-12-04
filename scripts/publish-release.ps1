@@ -35,17 +35,31 @@ git push origin main --tags
 $serverExe = Join-Path $root "installers\server\PhuocHao-PrintServer-Setup.exe"
 $clientExe = Join-Path $root "installers\client\PhuocHao-PrintClient-Setup.exe"
 
-# Upload installers directly to GitHub Releases if GitHub CLI (gh) or GITHUB_TOKEN is available
+# Upload installers directly to GitHub Releases if GitHub CLI (gh), GITHUB_TOKEN, or Git Credential Manager is available
 $ghCmd = Get-Command gh -ErrorAction SilentlyContinue
+$tokenToUse = $env:GITHUB_TOKEN
+if ([string]::IsNullOrWhiteSpace($tokenToUse) -and -not $ghCmd) {
+    try {
+        $credInput = "protocol=https`nhost=github.com`n`n"
+        $credOut = $credInput | git credential fill 2>$null
+        foreach ($line in $credOut) {
+            if ($line -match '^password=(.+)$') {
+                $tokenToUse = $Matches[1].Trim()
+                break
+            }
+        }
+    } catch { }
+}
+
 if ($ghCmd) {
     Write-Host "Uploading installers to GitHub Release $tagName via GitHub CLI..." -ForegroundColor Cyan
     gh release create $tagName $serverExe $clientExe --title "Phước Hào Smart Print $tagName" --notes $ReleaseNotesVi
     Write-Host "GitHub Release $tagName published with installers!" -ForegroundColor Green
 }
-elseif (-not [string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) {
+elseif (-not [string]::IsNullOrWhiteSpace($tokenToUse)) {
     Write-Host "Uploading installers to GitHub Release $tagName via GitHub REST API..." -ForegroundColor Cyan
     $headers = @{
-        Authorization = "Bearer $($env:GITHUB_TOKEN)"
+        Authorization = "Bearer $tokenToUse"
         Accept        = "application/vnd.github+json"
         "User-Agent"  = "PhuocHaoSmartPrint-ReleaseScript"
     }
