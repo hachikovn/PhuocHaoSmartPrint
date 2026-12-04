@@ -1,5 +1,13 @@
 # LỊCH SỬ THAY ĐỔI (CHANGELOG)
 
+## [1.1.3] — 2026-12-04
+
+### Bản vá Ký tự Rác Khổ giấy / Khay giấy từ Driver Máy in Epson/Brother (`DC_PAPERNAMES` & `DC_BINNAMES`)
+- Khắc phục triệt để lỗi hiển thị ký tự lạ phía sau tên khổ giấy và khay giấy (ví dụ trên driver `EPSON L1210 / L3250`) do hàm Win32 `DeviceCapabilitiesW` trả về chuỗi kết thúc bằng `\0` nằm trong vùng đệm cố định `64` / `24` ký tự `WCHAR` chưa xóa bộ nhớ thừa:
+  - Xóa sạch bộ nhớ đệm (`ZeroMemory`) trước khi gọi `DeviceCapabilitiesW` và cắt chuỗi chính xác tại ký tự kết thúc `\0` đầu tiên trong `Win32GdiPrintEngine.cs`.
+  - Không lặp lại hậu tố `(210 × 297 mm)` nếu tên khổ giấy từ hãng đã chứa sẵn kích thước (`A4 210 x 297 mm`).
+  - Bổ sung bộ lọc bảo vệ 2 lớp ngay trên `PrintDialogViewModel.cs` phía Client và tinh chỉnh thanh công cụ *Xem trước tài liệu* không bị tràn chữ ở độ phân giải nhỏ.
+
 ## [1.1.2] — 2026-12-04
 
 ### Tự động Mở Kết nối LAN/Wi-Fi trên Bộ cài Server & Đóng gói Tài liệu Hướng dẫn `README.txt`

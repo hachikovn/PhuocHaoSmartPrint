@@ -303,9 +303,16 @@ public sealed class PrintDialogViewModel : ObservableObject
             return;
 
         foreach (var ps in SelectedPrinter.Capabilities.PaperSizes)
-            PaperSizes.Add(ps);
+        {
+            var cleanName = CleanDriverString(ps.Name, $"Paper {ps.PaperId}");
+            var cleanDisplay = CleanDriverDisplayPaper(cleanName, ps.DisplayName, ps.WidthMm, ps.HeightMm);
+            PaperSizes.Add(ps with { Name = cleanName, DisplayName = cleanDisplay });
+        }
         foreach (var b in SelectedPrinter.Capabilities.PaperBins)
-            PaperBins.Add(b);
+        {
+            var cleanBin = CleanDriverString(b.Name, $"Khay {b.BinId}");
+            PaperBins.Add(b with { Name = cleanBin });
+        }
         foreach (var r in SelectedPrinter.Capabilities.Resolutions)
             Resolutions.Add(r);
 
@@ -315,6 +322,30 @@ public sealed class PrintDialogViewModel : ObservableObject
 
         if (!SupportsDuplex) DuplexIndex = 0;
         if (!SupportsColor) ColorIndex = 0;
+    }
+
+    private static string CleanDriverString(string? raw, string fallback)
+    {
+        if (string.IsNullOrEmpty(raw)) return fallback;
+        int nul = raw.IndexOf('\0');
+        var clean = (nul >= 0 ? raw[..nul] : raw).Trim();
+        return string.IsNullOrWhiteSpace(clean) ? fallback : clean;
+    }
+
+    private static string CleanDriverDisplayPaper(string cleanName, string? rawDisplay, double wMm, double hMm)
+    {
+        if (cleanName.Contains("mm", StringComparison.OrdinalIgnoreCase) ||
+            cleanName.Contains("cm", StringComparison.OrdinalIgnoreCase) ||
+            cleanName.Contains(" in", StringComparison.OrdinalIgnoreCase) ||
+            cleanName.Contains("inch", StringComparison.OrdinalIgnoreCase))
+        {
+            return cleanName;
+        }
+
+        if (!string.IsNullOrWhiteSpace(rawDisplay) && !rawDisplay.Contains('\0'))
+            return rawDisplay.Trim();
+
+        return $"{cleanName} ({wMm:0.#} × {hMm:0.#} mm)";
     }
 
     public async Task RenderPreviewAsync()

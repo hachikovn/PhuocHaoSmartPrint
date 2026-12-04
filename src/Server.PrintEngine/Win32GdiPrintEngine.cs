@@ -221,9 +221,11 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
         int count = DeviceCapabilitiesW(printer, port, DC_PAPERS, IntPtr.Zero, IntPtr.Zero);
         if (count > 0 && count <= 512)
         {
+            int namesByteLen = count * 64 * sizeof(char);
             var pIds = Marshal.AllocHGlobal(count * sizeof(short));
             var pSizes = Marshal.AllocHGlobal(count * Marshal.SizeOf<POINT>());
-            var pNames = Marshal.AllocHGlobal(count * 64 * sizeof(char));
+            var pNames = Marshal.AllocHGlobal(namesByteLen);
+            Marshal.Copy(new byte[namesByteLen], 0, pNames, namesByteLen);
             try
             {
                 int r1 = DeviceCapabilitiesW(printer, port, DC_PAPERS, pIds, IntPtr.Zero);
@@ -243,10 +245,10 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     if (wMm < 20 || hMm < 20) continue;
 
                     string rawName = r3 > i
-                        ? (Marshal.PtrToStringUni(IntPtr.Add(pNames, i * 64 * sizeof(char)), 64)?.TrimEnd('\0').Trim() ?? $"Paper {id}")
+                        ? ReadFixedSlotWideString(pNames, i, 64, $"Paper {id}")
                         : $"Paper {id}";
 
-                    string display = $"{rawName} ({wMm:0.#} × {hMm:0.#} mm)";
+                    string display = FormatPaperDisplayName(rawName, wMm, hMm);
                     list.Add(new PaperSizeOptionDto(id, rawName, display, wMm, hMm, id == defaultPaperId));
                 }
             }
@@ -281,8 +283,10 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
         int count = DeviceCapabilitiesW(printer, port, DC_BINS, IntPtr.Zero, IntPtr.Zero);
         if (count > 0 && count <= 64)
         {
+            int namesByteLen = count * 24 * sizeof(char);
             var pBins = Marshal.AllocHGlobal(count * sizeof(short));
-            var pNames = Marshal.AllocHGlobal(count * 24 * sizeof(char));
+            var pNames = Marshal.AllocHGlobal(namesByteLen);
+            Marshal.Copy(new byte[namesByteLen], 0, pNames, namesByteLen);
             try
             {
                 int r1 = DeviceCapabilitiesW(printer, port, DC_BINS, pBins, IntPtr.Zero);
@@ -294,7 +298,7 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     short binId = Marshal.ReadInt16(pBins, i * sizeof(short));
                     if (!seen.Add(binId)) continue;
                     string name = r2 > i
-                        ? (Marshal.PtrToStringUni(IntPtr.Add(pNames, i * 24 * sizeof(char)), 24)?.TrimEnd('\0').Trim() ?? $"Khay {binId}")
+                        ? ReadFixedSlotWideString(pNames, i, 24, $"Khay {binId}")
                         : $"Khay {binId}";
                     if (!string.IsNullOrWhiteSpace(name))
                         list.Add(new PaperBinOptionDto(binId, name));
@@ -311,6 +315,34 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
             list.Add(new PaperBinOptionDto(7, "Tự động chọn khay (Auto)"));
 
         return list;
+    }
+
+    private static string ReadFixedSlotWideString(IntPtr basePtr, int slotIndex, int slotCharLen, string fallback)
+    {
+        var slotPtr = IntPtr.Add(basePtr, slotIndex * slotCharLen * sizeof(char));
+        var raw = Marshal.PtrToStringUni(slotPtr, slotCharLen);
+        if (string.IsNullOrEmpty(raw))
+            return fallback;
+
+        // DeviceCapabilitiesW writes a null-terminated WCHAR string inside a fixed-size slot (64 or 24 WCHARs);
+        // characters after the FIRST '\0' may contain uninitialized driver stack/heap bytes!
+        int nulIdx = raw.IndexOf('\0');
+        var clean = (nulIdx >= 0 ? raw[..nulIdx] : raw).Trim();
+        return string.IsNullOrWhiteSpace(clean) ? fallback : clean;
+    }
+
+    private static string FormatPaperDisplayName(string cleanName, double wMm, double hMm)
+    {
+        // Drivers like Epson/Brother often include dimensions in the paper name itself (e.g. "A4 210 x 297 mm")
+        if (cleanName.Contains("mm", StringComparison.OrdinalIgnoreCase) ||
+            cleanName.Contains("cm", StringComparison.OrdinalIgnoreCase) ||
+            cleanName.Contains(" in", StringComparison.OrdinalIgnoreCase) ||
+            cleanName.Contains("inch", StringComparison.OrdinalIgnoreCase))
+        {
+            return cleanName;
+        }
+
+        return $"{cleanName} ({wMm:0.#} × {hMm:0.#} mm)";
     }
 
     private static List<PrintResolutionOptionDto> ReadSupportedResolutions(string printer, string port)
