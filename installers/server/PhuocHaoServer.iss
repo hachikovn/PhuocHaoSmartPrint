@@ -50,11 +50,11 @@ Name: "{commondesktop}\Phước Hào Print Server"; Filename: "{app}\PhuocHao.Pr
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""New-Item -ItemType Directory -Force -Path 'C:\ProgramData\PhuocHaoSmartPrint\Server\Spool', 'C:\ProgramData\PhuocHaoSmartPrint\Server\AdminBridge', 'C:\ProgramData\PhuocHaoSmartPrint\Server\Updates' | Out-Null"""; Flags: runhidden waituntilterminated
 Filename: "icacls.exe"; Parameters: """C:\ProgramData\PhuocHaoSmartPrint\Server\AdminBridge"" /grant *S-1-5-11:(OI)(CI)RX /T /C"; Flags: runhidden waituntilterminated
 
-; Register Windows Firewall rules strictly for Private & Domain LAN profiles
+; Register Windows Firewall rules for LAN subnets across all network profiles (including Windows default Public Wi-Fi)
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""PhuocHao Smart Print HTTPS"""; Flags: runhidden waituntilterminated
-Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""PhuocHao Smart Print HTTPS"" dir=in action=allow protocol=TCP localport=5443 profile=private,domain"; Flags: runhidden waituntilterminated
+Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""PhuocHao Smart Print HTTPS"" dir=in action=allow protocol=TCP localport=5443 profile=any remoteip=localsubnet,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12"; Flags: runhidden waituntilterminated
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""PhuocHao Smart Print Discovery"""; Flags: runhidden waituntilterminated
-Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""PhuocHao Smart Print Discovery"" dir=in action=allow protocol=UDP localport=5444 profile=private,domain"; Flags: runhidden waituntilterminated
+Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""PhuocHao Smart Print Discovery"" dir=in action=allow protocol=UDP localport=5444 profile=any remoteip=localsubnet,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12"; Flags: runhidden waituntilterminated
 
 ; Install or upgrade Windows Service (preserving database and queue)
 Filename: "sc.exe"; Parameters: "stop PhuocHaoPrintServerSvc"; Flags: runhidden waituntilterminated
