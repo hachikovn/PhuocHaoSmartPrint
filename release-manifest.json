@@ -1,10 +1,10 @@
 {
-    "version":  "1.1.1",
-    "publishedAtUtc":  "2026-12-04T10:17:03.0966632+00:00",
-    "releaseNotesVi":  "Bản vá v1.1.1: Khắc phục triệt để lỗi binding Mode=OneWay trên thẻ Run trong giao diện Quản trị Server (MainWindow.xaml) và tăng độ ổn định mở cửa sổ từ khay hệ thống.",
-    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.1/PhuocHao-PrintServer-Setup.exe",
-    "serverInstallerSha256":  "55ba4b0d162105923eeae23e0fa185c6dc43091025d0f745f601f9acd2b758f1",
-    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.1/PhuocHao-PrintClient-Setup.exe",
-    "clientInstallerSha256":  "339f396746842390fe6f15437e5fa9a19fb230be962a20805a2a2ff1bcbf549f",
-    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.1"
+    "version":  "1.1.2",
+    "publishedAtUtc":  "2026-12-04T12:09:17.4841714+00:00",
+    "releaseNotesVi":  "Bản cập nhật v1.1.2: Tự động chuyển mạng LAN/Wi-Fi nội bộ sang Private và mở cổng TCP 5443 / UDP 5444 ngay trong bộ cài Server, kèm công cụ mo-ket-noi-lan-server.bat và tài liệu hướng dẫn README.txt (xử lý ESET Tường lửa / Antivirus).",
+    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.2/PhuocHao-PrintServer-Setup.exe",
+    "serverInstallerSha256":  "04071e2ff530342fd29bd2a3476c89a07f26b4ecc861acd57bcf54039473a51b",
+    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.2/PhuocHao-PrintClient-Setup.exe",
+    "clientInstallerSha256":  "9833c71446fe251bb225fed587ed1ecc408d91c14128aa2dd4f92482ce42d58d",
+    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.2"
 }

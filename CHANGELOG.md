@@ -1,5 +1,16 @@
 # LỊCH SỬ THAY ĐỔI (CHANGELOG)
 
+## [1.1.2] — 2026-12-04
+
+### Tự động Mở Kết nối LAN/Wi-Fi trên Bộ cài Server & Đóng gói Tài liệu Hướng dẫn `README.txt`
+- **Bộ cài đặt Server (`PhuocHaoServer.iss` & `mo-ket-noi-lan-server.ps1`)**:
+  - Tự động chuyển các card mạng LAN/Wi-Fi nội bộ (`192.168.x.x`, `10.x.x.x`, `172.16-31.x.x`) từ chế độ mặc định `Public` sang `Private` ngay trong quá trình cài đặt/nâng cấp.
+  - Tự động mở quy tắc Windows Firewall cho cổng `TCP 5443`, `UDP 5444` và `PhuocHao.PrintServer.Service.exe` trên toàn bộ Profile mạng giới hạn an toàn cho dải IP nội bộ LAN.
+  - Đóng gói sẵn công cụ `Tools\mo-ket-noi-lan-server.bat` và tệp `README.txt` vào thư mục cài đặt kèm lối tắt trong Start Menu.
+- **Tài liệu `README.txt` & Tối ưu Nhật ký Dịch vụ**:
+  - Bổ sung tệp `README.txt` hướng dẫn đầy đủ quy trình cài đặt, ghép nối, tự phục hồi IP động DHCP, cập nhật phiên bản mới và cách chuyển mạng tin cậy trong **ESET Tường lửa** / Antivirus bên thứ ba.
+  - Giảm mức ghi log truy vấn SQL định kỳ của `Microsoft.EntityFrameworkCore` xuống `Warning` giúp tệp log máy chủ luôn gọn nhẹ.
+
 ## [1.1.1] — 2026-12-04
 
 ### Bản vá Lỗi Binding XAML `<Run>` trên Giao diện Quản trị Server (`Server.Desktop`)

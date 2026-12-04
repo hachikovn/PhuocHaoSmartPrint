@@ -6,7 +6,7 @@
   #define OutputInstallerDir "..\..\artifacts\installers"
 #endif
 #ifndef AppVersion
-  #define AppVersion "1.1.1"
+  #define AppVersion "1.1.2"
 #endif
 
 [Setup]
@@ -37,12 +37,17 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\README.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\scripts\mo-ket-noi-lan-server.ps1"; DestDir: "{app}\Tools"; Flags: ignoreversion
+Source: "..\..\scripts\mo-ket-noi-lan-server.bat"; DestDir: "{app}\Tools"; Flags: ignoreversion
 
 [Registry]
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "PhuocHaoSmartPrintServer"; ValueData: """{app}\PhuocHao.PrintServer.Desktop.exe"" --autostart"; Flags: uninsdeletevalue
 
 [Icons]
 Name: "{group}\Phước Hào Print Server"; Filename: "{app}\PhuocHao.PrintServer.Desktop.exe"
+Name: "{group}\Hướng dẫn sử dụng & Tường lửa (README)"; Filename: "{app}\README.txt"
+Name: "{group}\Công cụ Mở kết nối LAN cho Server"; Filename: "{app}\Tools\mo-ket-noi-lan-server.bat"
 Name: "{commondesktop}\Phước Hào Print Server"; Filename: "{app}\PhuocHao.PrintServer.Desktop.exe"
 
 [Run]
@@ -50,11 +55,8 @@ Name: "{commondesktop}\Phước Hào Print Server"; Filename: "{app}\PhuocHao.Pr
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""New-Item -ItemType Directory -Force -Path 'C:\ProgramData\PhuocHaoSmartPrint\Server\Spool', 'C:\ProgramData\PhuocHaoSmartPrint\Server\AdminBridge', 'C:\ProgramData\PhuocHaoSmartPrint\Server\Updates' | Out-Null"""; Flags: runhidden waituntilterminated
 Filename: "icacls.exe"; Parameters: """C:\ProgramData\PhuocHaoSmartPrint\Server\AdminBridge"" /grant *S-1-5-11:(OI)(CI)RX /T /C"; Flags: runhidden waituntilterminated
 
-; Register Windows Firewall rules for LAN subnets across all network profiles (including Windows default Public Wi-Fi)
-Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""PhuocHao Smart Print HTTPS"""; Flags: runhidden waituntilterminated
-Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""PhuocHao Smart Print HTTPS"" dir=in action=allow protocol=TCP localport=5443 profile=any remoteip=localsubnet,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12"; Flags: runhidden waituntilterminated
-Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""PhuocHao Smart Print Discovery"""; Flags: runhidden waituntilterminated
-Filename: "netsh.exe"; Parameters: "advfirewall firewall add rule name=""PhuocHao Smart Print Discovery"" dir=in action=allow protocol=UDP localport=5444 profile=any remoteip=localsubnet,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12"; Flags: runhidden waituntilterminated
+; Switch active LAN/Wi-Fi adapters from Public -> Private and open Windows Firewall rules for LAN subnets
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\Tools\mo-ket-noi-lan-server.ps1"" -Silent"; Flags: runhidden waituntilterminated
 
 ; Install or upgrade Windows Service (preserving database and queue)
 Filename: "sc.exe"; Parameters: "stop PhuocHaoPrintServerSvc"; Flags: runhidden waituntilterminated
@@ -65,6 +67,7 @@ Filename: "sc.exe"; Parameters: "start PhuocHaoPrintServerSvc"; Flags: runhidden
 
 ; Launch Admin Console on first install / upgrade
 Filename: "{app}\PhuocHao.PrintServer.Desktop.exe"; Description: "Mở trình quản trị Phước Hào Print Server"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\README.txt"; Description: "Xem hướng dẫn sử dụng & cấu hình tường lửa ESET/Antivirus (README.txt)"; Flags: postinstall shellexec skipifsilent unchecked
 
 [UninstallRun]
 Filename: "taskkill.exe"; Parameters: "/F /IM PhuocHao.PrintServer.Desktop.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillServerUI"
@@ -72,6 +75,7 @@ Filename: "sc.exe"; Parameters: "stop PhuocHaoPrintServerSvc"; Flags: runhidden 
 Filename: "sc.exe"; Parameters: "delete PhuocHaoPrintServerSvc"; Flags: runhidden waituntilterminated; RunOnceId: "DelServerSvc"
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""PhuocHao Smart Print HTTPS"""; Flags: runhidden waituntilterminated; RunOnceId: "DelFwHttps"
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""PhuocHao Smart Print Discovery"""; Flags: runhidden waituntilterminated; RunOnceId: "DelFwUdp"
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""PhuocHao Smart Print Server App"""; Flags: runhidden waituntilterminated; RunOnceId: "DelFwApp"
 
 [Code]
 function PrepareToInstall(var NeedsRestart: Boolean): String;

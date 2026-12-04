@@ -6,7 +6,7 @@
   #define OutputInstallerDir "..\..\artifacts\installers"
 #endif
 #ifndef AppVersion
-  #define AppVersion "1.1.1"
+  #define AppVersion "1.1.2"
 #endif
 
 [Setup]
@@ -37,6 +37,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\README.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Registry]
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "PhuocHaoSmartPrintClient"; ValueData: """{app}\PhuocHao.PrintClient.Tray.exe"" --autostart"; Flags: uninsdeletevalue
@@ -44,6 +45,7 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Icons]
 Name: "{group}\Phước Hào Smart Print Client"; Filename: "{app}\PhuocHao.PrintClient.Tray.exe"
 Name: "{group}\Cài đặt Phước Hào Print Client"; Filename: "{app}\PhuocHao.PrintClient.Desktop.exe"
+Name: "{group}\Hướng dẫn sử dụng (README)"; Filename: "{app}\README.txt"
 Name: "{commondesktop}\Phước Hào Print Client"; Filename: "{app}\PhuocHao.PrintClient.Tray.exe"
 
 [Run]
@@ -64,6 +66,7 @@ Filename: "icacls.exe"; Parameters: """C:\ProgramData\PhuocHaoSmartPrint\Client"
 
 ; Start System Tray Agent (opens Pairing Wizard automatically on first run)
 Filename: "{app}\PhuocHao.PrintClient.Tray.exe"; Description: "Khởi động Phước Hào Print Client & Ghép nối Máy chủ"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\README.txt"; Description: "Xem hướng dẫn sử dụng & ghép nối (README.txt)"; Flags: postinstall shellexec skipifsilent unchecked
 
 [UninstallRun]
 Filename: "taskkill.exe"; Parameters: "/F /IM PhuocHao.PrintClient.Tray.exe"; Flags: runhidden waituntilterminated; RunOnceId: "KillClientTray"

@@ -4,7 +4,7 @@
 > **Đơn vị sở hữu:** Công ty TNHH SX-TM Phước Hào  
 > **Tác giả phát triển:** Đỗ Hồng Minh  
 > **Hỗ trợ kỹ thuật (SĐT / Zalo):** [0965 924 444](https://zalo.me/0965924444)  
-> **Phiên bản hiện tại:** `1.1.0` (Production-Ready)  
+> **Phiên bản hiện tại:** `1.1.2` (Production-Ready)  
 > **Nền tảng:** Windows 10 & Windows 11 (x64) — `.NET 10 LTS`
 
 ---
@@ -68,8 +68,9 @@ PhuocHaoSmartPrint/
 
 ### A. Dành cho Quản trị IT / Nhân viên (Cài đặt từ GitHub Releases)
 1. Tải gói cài đặt mới nhất tại trang **[GitHub Releases](https://github.com/hachikovn/PhuocHaoSmartPrint/releases/latest)**.
-2. **Trên máy chủ cắm máy in**: Chạy `PhuocHao-PrintServer-Setup.exe`, mở mục **Thông tin kết nối** để xem **IP / Hostname Máy chủ** và **Mã PIN 6 số**.
-3. **Trên máy tính nhân viên**: Chạy `PhuocHao-PrintClient-Setup.exe`, bấm **Quét tự động Máy chủ qua LAN** (hoặc nhập IP Máy chủ) và nhập **Mã PIN 6 số** ở lần đầu tiên.
+2. **Trên máy chủ cắm máy in**: Chạy `PhuocHao-PrintServer-Setup.exe` (bộ cài tự động chuyển mạng LAN/Wi-Fi nội bộ sang chế độ `Private` và mở tường lửa Windows cho cổng `TCP 5443` & `UDP 5444`), sau đó mở mục **Thông tin kết nối** để xem **IP / Hostname Máy chủ** và **Mã PIN 6 số**.
+3. **Lưu ý nếu máy chủ có cài ESET Tường lửa / Antivirus bên thứ ba**: Mở **ESET** → **Thiết lập (`Setup`)** → **Bảo vệ mạng (`Network protection`)** → **Kết nối mạng đã biết (`Known networks`)** → đổi mạng Wi-Fi/LAN đang dùng từ *Mạng công cộng (`Public`)* sang **`Mạng gia đình hoặc văn phòng` (`Home or office network`)** (chi tiết xem thêm trong [README.txt](README.txt)).
+4. **Trên máy tính nhân viên**: Chạy `PhuocHao-PrintClient-Setup.exe`, bấm **Quét tự động Máy chủ qua LAN** (hoặc nhập IP Máy chủ) và nhập **Mã PIN 6 số** ở lần đầu tiên.
 
 ### B. Quy trình Build & Phát hành Bản cập nhật Tự động (Dành cho Tác giả)
 Mỗi khi chỉnh sửa tính năng và muốn phát hành bản mới để các máy đang dùng nhận thông báo cập nhật:
@@ -90,6 +91,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build-installers.ps1
 ---
 
 ## 4. Bộ Tài liệu Dự án & Liên hệ Hỗ trợ
+- [README.txt](README.txt): Hướng dẫn nhanh cài đặt, ghép nối, cập nhật và mở tường lửa LAN / ESET (đóng gói sẵn trong bộ cài).
 - [ARCHITECTURE.md](ARCHITECTURE.md): Kiến trúc chi tiết, sơ đồ luồng dữ liệu và bảo mật.
 - [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md): Ma trận tương thích Windows 10/11, Virtual Printer và các dòng driver máy in.
 - [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md): Hướng dẫn triển khai, nâng cấp và gỡ cài đặt cho IT.
