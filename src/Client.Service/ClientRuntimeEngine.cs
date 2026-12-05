@@ -17,6 +17,17 @@ public sealed record PrintersFetchResult(
     DateTimeOffset? CacheTimestampUtc,
     string? WarningMessageVi);
 
+public sealed record ClientQueueRowDto(
+    Guid JobId,
+    DateTimeOffset CreatedAtUtc,
+    string DocumentName,
+    string TargetPrinterName,
+    int SourcePageCount,
+    PrintJobStatus Status,
+    string StatusTextVi,
+    string? ErrorMessageVi,
+    bool IsOnServer);
+
 public sealed class ClientRuntimeEngine : IAsyncDisposable
 {
     private readonly IDbContextFactory<ClientDbContext> _dbFactory;
@@ -45,6 +56,7 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
     public event Action<TrayStatusState, string>? ConnectionStateChanged;
     public event Action<string, string, DiagnosticSeverity>? ToastNotificationRequested;
     public event Action<PrintJobDto>? ServerJobUpdated;
+    public event Action? QueueChanged;
     public event Action<UpdateCheckResultDto>? UpdateAvailableDetected;
 
     public ClientRuntimeEngine(IDbContextFactory<ClientDbContext> dbFactory, Serilog.ILogger logger, string dataRoot)
@@ -373,7 +385,9 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
         {
             if (string.Equals(job.DeviceId, DeviceId, StringComparison.OrdinalIgnoreCase))
             {
+                _ = SyncLocalJobFromServerAsync(job);
                 ServerJobUpdated?.Invoke(job);
+                QueueChanged?.Invoke();
                 if (job.Status == PrintJobStatus.Completed)
                 {
                     RaiseToast("Đã in hoàn tất", $"Tài liệu '{job.DocumentName}' đã in xong trên '{job.TargetPrinterName}'.", DiagnosticSeverity.Ok);
@@ -382,6 +396,16 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
                 {
                     RaiseToast("Lỗi lệnh in", $"'{job.DocumentName}': {job.ErrorMessageVi}", DiagnosticSeverity.Critical);
                 }
+            }
+        });
+
+        _hubConnection.On<ClearQueueResponse>("QueueCleared", res =>
+        {
+            _ = MarkLocalJobsCancelledAsync(res.ClearedJobIds, res.MessageVi);
+            QueueChanged?.Invoke();
+            if (res.ClearedCount > 0)
+            {
+                RaiseToast("Đã dọn hàng chờ in", res.MessageVi, DiagnosticSeverity.Info);
             }
         });
 
@@ -818,7 +842,215 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
         var list = await db.LocalJobs.AsNoTracking().ToListAsync(ct);
-        return list.OrderByDescending(j => j.CreatedAtUtc).Take(100).ToList();
+        return list
+            .Where(j => j.Status != PrintJobStatus.Completed && j.Status != PrintJobStatus.Cancelled)
+            .OrderByDescending(j => j.CreatedAtUtc)
+            .Take(100)
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<ClientQueueRowDto>> GetMyActiveQueueRowsAsync(CancellationToken ct = default)
+    {
+        var merged = new Dictionary<Guid, ClientQueueRowDto>();
+
+        // 1. Fetch live active/hanging jobs for THIS Client from Server (strictly isolated by Bearer token on Server)
+        if (_apiClient is not null)
+        {
+            try
+            {
+                var serverActive = await _apiClient.RawClient.GetFromJsonAsync<List<PrintJobDto>>("api/v1/jobs", ct);
+                if (serverActive is not null)
+                {
+                    foreach (var sj in serverActive)
+                    {
+                        if (sj.Status is PrintJobStatus.Completed or PrintJobStatus.Cancelled)
+                            continue;
+
+                        merged[sj.JobId] = new ClientQueueRowDto(
+                            sj.JobId,
+                            sj.CreatedAtUtc,
+                            sj.DocumentName,
+                            sj.TargetPrinterName,
+                            sj.SourcePageCount,
+                            sj.Status,
+                            sj.StatusTextVi,
+                            sj.ErrorMessageVi,
+                            IsOnServer: true);
+                    }
+                }
+            }
+            catch
+            {
+                // Offline fallback uses local DB rows below
+            }
+        }
+
+        // 2. Merge local pending/offline/awaiting confirmation jobs not yet on Server (or while offline)
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var localList = await db.LocalJobs.AsNoTracking().ToListAsync(ct);
+        foreach (var lj in localList)
+        {
+            if (lj.Status is PrintJobStatus.Completed or PrintJobStatus.Cancelled)
+                continue;
+
+            // If job was already uploaded (LocalPdfPath is null) and we are online, only show if Server still lists it in active queue
+            bool alreadyUploadedToServer = string.IsNullOrWhiteSpace(lj.LocalPdfPath);
+            if (alreadyUploadedToServer && IsConnectedToServer && !merged.ContainsKey(lj.JobId))
+                continue;
+
+            if (!merged.ContainsKey(lj.JobId))
+            {
+                merged[lj.JobId] = new ClientQueueRowDto(
+                    lj.JobId,
+                    lj.CreatedAtUtc,
+                    lj.DocumentName,
+                    lj.TargetPrinterName ?? "(Chưa chọn máy in)",
+                    lj.SourcePageCount,
+                    lj.Status,
+                    lj.Status.ToVi(),
+                    lj.ErrorMessageVi,
+                    IsOnServer: alreadyUploadedToServer);
+            }
+        }
+
+        return merged.Values
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .Take(150)
+            .ToList();
+    }
+
+    public async Task<(bool Ok, string MessageVi)> CancelMyJobEverywhereAsync(Guid jobId, CancellationToken ct = default)
+    {
+        await CancelCapturedOrOfflineJobAsync(jobId, ct);
+        if (_apiClient is not null)
+        {
+            await CancelMyServerJobAsync(jobId, ct);
+        }
+        QueueChanged?.Invoke();
+        return (true, "Đã hủy lệnh in.");
+    }
+
+    public async Task<(bool Ok, int ClearedTotal, string MessageVi)> ClearMyQueueEverywhereAsync(CancellationToken ct = default)
+    {
+        int localCleared = 0;
+        var clearedSet = new HashSet<Guid>();
+
+        // 1. Cancel all local pending/offline/awaiting jobs of this Client
+        await using (var db = await _dbFactory.CreateDbContextAsync(ct))
+        {
+            var localActive = await db.LocalJobs
+                .Where(j => j.Status != PrintJobStatus.Completed && j.Status != PrintJobStatus.Cancelled)
+                .ToListAsync(ct);
+
+            foreach (var job in localActive)
+            {
+                bool hadLocalSpool = !string.IsNullOrWhiteSpace(job.LocalPdfPath);
+                if (hadLocalSpool && File.Exists(job.LocalPdfPath!))
+                {
+                    try { File.Delete(job.LocalPdfPath!); } catch { }
+                }
+                job.LocalPdfPath = null;
+                job.Status = PrintJobStatus.Cancelled;
+                job.ErrorMessageVi = "Đã xóa hàng chờ từ máy Client.";
+                job.UpdatedAtUtc = DateTimeOffset.UtcNow;
+                if (hadLocalSpool)
+                {
+                    localCleared++;
+                    clearedSet.Add(job.JobId);
+                }
+            }
+
+            if (localActive.Count > 0)
+                await db.SaveChangesAsync(ct);
+        }
+
+        // 2. Notify paired Server to cancel ALL hanging/queued/printing jobs belonging strictly to THIS Client!
+        if (_apiClient is null)
+            await RebuildApiClientIfPairedAsync(ct);
+
+        int serverCleared = 0;
+        bool serverReached = false;
+        string serverMsg = "";
+
+        if (_apiClient is not null)
+        {
+            try
+            {
+                using var resp = await _apiClient.RawClient.PostAsJsonAsync(
+                    "api/v1/jobs/clear-queue",
+                    new ClearQueueRequest(TargetClientId: null, ReasonVi: "Người dùng bấm Clear hàng chờ từ Client"),
+                    ct);
+
+                if (resp.IsSuccessStatusCode)
+                {
+                    serverReached = true;
+                    var dto = await resp.Content.ReadFromJsonAsync<ClearQueueResponse>(cancellationToken: ct);
+                    if (dto is not null)
+                    {
+                        serverCleared = dto.ClearedCount;
+                        serverMsg = dto.MessageVi;
+                        foreach (var id in dto.ClearedJobIds)
+                            clearedSet.Add(id);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                serverMsg = $"Chưa gửi được lệnh lên Máy chủ ({ex.Message})";
+            }
+        }
+
+        QueueChanged?.Invoke();
+
+        int totalUnique = clearedSet.Count;
+        if (serverReached)
+        {
+            var msg = totalUnique > 0
+                ? $"Đã Clear thành công! Đã hủy {serverCleared} lệnh đang treo trên Máy chủ và {localCleared} lệnh cục bộ của máy bạn (không ảnh hưởng máy khác)."
+                : "Hàng chờ in của máy bạn hiện đã trống (0 lệnh treo trên Máy chủ và cục bộ).";
+            return (true, totalUnique, msg);
+        }
+
+        var offlineMsg = localCleared > 0
+            ? $"Đã xóa {localCleared} lệnh chờ cục bộ trên máy này. (Máy chủ hiện chưa kết nối: {serverMsg})"
+            : $"Không có lệnh cục bộ nào đang chờ. ({(string.IsNullOrWhiteSpace(serverMsg) ? "Chưa kết nối Máy chủ" : serverMsg)})";
+        return (localCleared > 0, localCleared, offlineMsg);
+    }
+
+    private async Task SyncLocalJobFromServerAsync(PrintJobDto serverJob)
+    {
+        try
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync();
+            var local = await db.LocalJobs.FindAsync(serverJob.JobId);
+            if (local is not null && local.Status != serverJob.Status)
+            {
+                local.Status = serverJob.Status;
+                local.ErrorMessageVi = serverJob.ErrorMessageVi;
+                local.UpdatedAtUtc = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync();
+            }
+        }
+        catch { }
+    }
+
+    private async Task MarkLocalJobsCancelledAsync(IReadOnlyList<Guid> jobIds, string reasonVi)
+    {
+        if (jobIds.Count == 0) return;
+        try
+        {
+            await using var db = await _dbFactory.CreateDbContextAsync();
+            var matching = await db.LocalJobs.Where(j => jobIds.Contains(j.JobId)).ToListAsync();
+            foreach (var j in matching)
+            {
+                j.Status = PrintJobStatus.Cancelled;
+                j.ErrorMessageVi = reasonVi;
+                j.UpdatedAtUtc = DateTimeOffset.UtcNow;
+            }
+            if (matching.Count > 0)
+                await db.SaveChangesAsync();
+        }
+        catch { }
     }
 
     public async Task<IReadOnlyList<PrintJobDto>> FetchMyServerHistoryAsync(CancellationToken ct = default)

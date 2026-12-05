@@ -31,6 +31,13 @@ B. Trên Máy tính nhân viên (Client):
    3) Khi cần in từ Word, Excel, Chrome, PDF...:
       - Nhấn Ctrl + P -> chọn máy in "Phước Hào Smart Print" -> chọn máy in đích,
         số bản, khổ giấy trên cửa sổ xem trước -> bấm "In ngay".
+   4) Xóa / Clear hàng chờ lệnh in đang treo:
+      - Phía Client: Mở tab "Hàng đợi của tôi" -> bấm "Clear hàng chờ của tôi"
+        (hoặc chuột phải biểu tượng dưới khay hệ thống -> "Clear hàng chờ in của tôi...").
+        Server sẽ tự nhận tín hiệu và hủy toàn bộ lệnh đang chờ/treo của RIÊNG máy
+        Client đó (tuyệt đối không ảnh hưởng tới lệnh in của các máy Client khác).
+      - Phía Server: Tại mục "Hàng đợi in" hoặc "Tổng quan", Quản trị viên có thể
+        chọn dọn hàng chờ của 1 máy Client cụ thể hoặc chọn "Tất cả máy Client (Clear hết)".
 
 
 2. XỬ LÝ KHI MÁY CLIENT KHÔNG KẾT NỐI ĐƯỢC TỚI MÁY SERVER (TƯỜNG LỬA / ESET)

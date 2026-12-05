@@ -1,10 +1,10 @@
 {
-    "version":  "1.1.3",
-    "publishedAtUtc":  "2026-12-04T12:21:19.9359122+00:00",
-    "releaseNotesVi":  "Bản vá v1.1.3: Khắc phục triệt để lỗi hiển thị ký tự rác phía sau tên khổ giấy và khay giấy trên driver máy in Epson/Brother (cắt chuẩn ký tự null-terminated WCHAR) và căn chỉnh lại thanh công cụ Xem trước tài liệu.",
-    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.3/PhuocHao-PrintServer-Setup.exe",
-    "serverInstallerSha256":  "aed99f924b10714dfef908230579933bdd39d07e3f9b57c819fd08330b38ffe6",
-    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.3/PhuocHao-PrintClient-Setup.exe",
-    "clientInstallerSha256":  "dbd1af9ace1787c1049bd116c201baaa8672206b11ced7bcc52e48aa6a73a046",
-    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.3"
+    "version":  "1.1.4",
+    "publishedAtUtc":  "2026-12-05T07:13:31.9776370+00:00",
+    "releaseNotesVi":  "Phiên bản v1.1.4: Bổ sung tính năng Clear hàng chờ in trên Client (hủy toàn bộ lệnh treo của riêng máy đó trên Server, không ảnh hưởng máy khác) và cho phép Quản trị viên Server chọn Clear theo từng Client cụ thể hoặc Clear toàn bộ.",
+    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.4/PhuocHao-PrintServer-Setup.exe",
+    "serverInstallerSha256":  "311e7d902d3c9e9158137f080effd652f807114bff97032ff8fb9888bbb2fb1d",
+    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.4/PhuocHao-PrintClient-Setup.exe",
+    "clientInstallerSha256":  "3d17fcdfb8cb3183fde2296378eb47a71e6113482bdde10bfb4ee0d23cd23a9f",
+    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.4"
 }

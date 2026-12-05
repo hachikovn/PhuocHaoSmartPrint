@@ -320,8 +320,19 @@
                                 <StackPanel>
                                     <DockPanel LastChildFill="False" Margin="0,0,0,10">
                                         <TextBlock DockPanel.Dock="Left" Text="Hàng đợi in hiện tại" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButtonStyle}" Padding="12,5"
-                                                Content="Đổi trạng thái nhận lệnh" Command="{Binding ToggleAcceptingJobsCommand}" />
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <ComboBox Width="195"
+                                                      ItemsSource="{Binding ClearQueueScopes}"
+                                                      SelectedItem="{Binding SelectedClearQueueScope}"
+                                                      DisplayMemberPath="DisplayLabel"
+                                                      Padding="8,4"
+                                                      FontSize="12"
+                                                      Margin="0,0,6,0" />
+                                            <Button Style="{StaticResource DangerButtonStyle}" Padding="10,5"
+                                                    Content="Clear hàng chờ" Command="{Binding ClearQueueCommand}" Margin="0,0,6,0" />
+                                            <Button Style="{StaticResource SecondaryButtonStyle}" Padding="10,5"
+                                                    Content="Đổi trạng thái nhận lệnh" Command="{Binding ToggleAcceptingJobsCommand}" />
+                                        </StackPanel>
                                     </DockPanel>
                                     <DataGrid ItemsSource="{Binding ActiveQueue}" SelectedItem="{Binding SelectedQueueJob}" MaxHeight="210">
                                         <DataGrid.Columns>
@@ -472,6 +483,7 @@
                                 <CheckBox Content="Cấp quyền gửi lệnh in vào hệ thống" IsChecked="{Binding EditClientAuthorized}" Margin="0,4,0,14" />
 
                                 <Button Style="{StaticResource PrimaryButtonStyle}" Content="Lưu thay đổi Client" Command="{Binding SaveClientCommand}" Margin="0,0,0,8" />
+                                <Button Style="{StaticResource SecondaryButtonStyle}" Content="Clear hàng chờ in của riêng Client này" Command="{Binding ClearSelectedClientQueueCommand}" Margin="0,0,0,8" />
                                 <Button Style="{StaticResource DangerButtonStyle}" Content="Thu hồi Token &amp; Ngắt kết nối ngay" Command="{Binding RevokeClientCommand}" Margin="0,0,0,18" />
 
                                 <Separator Margin="0,0,0,12" />
@@ -499,6 +511,27 @@
                                         <Button Style="{StaticResource DangerButtonStyle}" Content="Hủy lệnh chọn" Command="{Binding CancelJobCommand}" />
                                     </StackPanel>
                                 </DockPanel>
+
+                                <!-- Selective or Full Clear Queue Toolbar -->
+                                <Border Background="#FFF1F2" BorderBrush="#FECDD3" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
+                                    <DockPanel LastChildFill="False">
+                                        <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="Dọn sạch Hàng chờ in (Clear Queue)" FontWeight="Bold" FontSize="13" Foreground="#9F1239" />
+                                            <TextBlock Text="Chọn xóa lệnh treo của riêng 1 máy Client cụ thể hoặc xóa sạch toàn bộ hàng chờ trên Server:" FontSize="11.5" Foreground="#BE123C" />
+                                        </StackPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <ComboBox Width="250"
+                                                      ItemsSource="{Binding ClearQueueScopes}"
+                                                      SelectedItem="{Binding SelectedClearQueueScope}"
+                                                      DisplayMemberPath="DisplayLabel"
+                                                      Margin="0,0,8,0" />
+                                            <Button Style="{StaticResource DangerButtonStyle}"
+                                                    FontWeight="Bold"
+                                                    Content="Clear hàng chờ theo lựa chọn"
+                                                    Command="{Binding ClearQueueCommand}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
 
                                 <DataGrid ItemsSource="{Binding ActiveQueue}" SelectedItem="{Binding SelectedQueueJob}" MinHeight="320">
                                     <DataGrid.Columns>

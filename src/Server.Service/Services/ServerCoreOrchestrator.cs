@@ -858,6 +858,11 @@ public sealed class ServerCoreOrchestrator
                     if (j is not null)
                     {
                         j.WindowsJobId = winJobId;
+                        if (j.Status == PrintJobStatus.Cancelled || jobCts.IsCancellationRequested)
+                        {
+                            _printEngine.ControlWindowsJob(systemPrinterName, winJobId, 3);
+                            return;
+                        }
                         j.Status = PrintJobStatus.Printing;
                         j.UpdatedAtUtc = DateTimeOffset.UtcNow;
                         await dbInner.SaveChangesAsync();
@@ -1020,6 +1025,148 @@ public sealed class ServerCoreOrchestrator
         var dto = MapJobDto(job);
         await NotifyJobChangedAsync(dto, ct);
         return (true, "Đã hủy lệnh in thành công.", dto);
+    }
+
+    public async Task<(int StatusCode, ClearQueueResponse Response)> ClearQueueAsync(
+        string callerClientId,
+        string callerName,
+        bool isAdmin,
+        ClearQueueRequest? req,
+        CancellationToken ct = default)
+    {
+        string? effectiveClientId;
+        if (!isAdmin)
+        {
+            if (string.IsNullOrWhiteSpace(callerClientId))
+            {
+                return (401, new ClearQueueResponse(
+                    false, 0, null, "", "Không xác định được định danh máy Client.", Array.Empty<Guid>()));
+            }
+
+            // Strict isolation: Client A can NEVER clear Client B's queue or pass null/ALL
+            if (!string.IsNullOrWhiteSpace(req?.TargetClientId) &&
+                !string.Equals(req.TargetClientId, callerClientId, StringComparison.OrdinalIgnoreCase))
+            {
+                return (403, new ClearQueueResponse(
+                    false, 0, callerClientId, callerName,
+                    "Từ chối truy cập: Máy Client chỉ được phép xóa hàng chờ của chính máy mình.",
+                    Array.Empty<Guid>()));
+            }
+
+            effectiveClientId = callerClientId;
+        }
+        else
+        {
+            effectiveClientId = string.IsNullOrWhiteSpace(req?.TargetClientId)
+                ? null
+                : req.TargetClientId.Trim();
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+
+        string scopeDisplayVi = "Tất cả máy Client";
+        if (!string.IsNullOrWhiteSpace(effectiveClientId))
+        {
+            var clientEntity = await db.PairedClients.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.ClientId == effectiveClientId, ct);
+            scopeDisplayVi = clientEntity is not null
+                ? $"{clientEntity.DisplayName} ({clientEntity.LastUserName})"
+                : callerName;
+        }
+
+        var query = db.PrintJobs.Where(j =>
+            j.Status != PrintJobStatus.Completed &&
+            j.Status != PrintJobStatus.Cancelled);
+
+        if (!string.IsNullOrWhiteSpace(effectiveClientId))
+        {
+            query = query.Where(j => j.ClientId == effectiveClientId);
+        }
+
+        var jobsToClear = await query.ToListAsync(ct);
+        if (jobsToClear.Count == 0)
+        {
+            var emptyMsg = string.IsNullOrWhiteSpace(effectiveClientId)
+                ? "Hiện không có lệnh in nào đang chờ hoặc bị treo trên Máy chủ."
+                : $"Không có lệnh in nào đang treo của '{scopeDisplayVi}' trên Máy chủ.";
+
+            return (200, new ClearQueueResponse(
+                true, 0, effectiveClientId, scopeDisplayVi, emptyMsg, Array.Empty<Guid>()));
+        }
+
+        var printersById = await db.ManagedPrinters.AsNoTracking()
+            .ToDictionaryAsync(p => p.PrinterId, p => p, StringComparer.OrdinalIgnoreCase, ct);
+
+        var clearedIds = new List<Guid>(jobsToClear.Count);
+        var affectedClientIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cancelNote = isAdmin
+            ? (string.IsNullOrWhiteSpace(effectiveClientId)
+                ? "Đã dọn toàn bộ hàng chờ từ Quản trị viên Server."
+                : $"Đã dọn hàng chờ của máy '{scopeDisplayVi}' từ Quản trị viên Server.")
+            : $"Đã hủy theo yêu cầu dọn hàng chờ từ máy Client '{scopeDisplayVi}'.";
+
+        foreach (var job in jobsToClear)
+        {
+            if (_activeJobTokens.TryGetValue(job.JobId, out var runningCts))
+            {
+                try { await runningCts.CancelAsync(); } catch { }
+            }
+
+            if (job.WindowsJobId.HasValue && printersById.TryGetValue(job.TargetPrinterId, out var prt))
+            {
+                try { _printEngine.ControlWindowsJob(prt.SystemName, job.WindowsJobId.Value, 3); } catch { }
+            }
+
+            job.Status = PrintJobStatus.Cancelled;
+            job.ErrorMessageVi = cancelNote;
+            job.RemediationHintVi = null;
+            job.UpdatedAtUtc = DateTimeOffset.UtcNow;
+            CleanupSpoolIfEligible(job, forceNow: true);
+
+            clearedIds.Add(job.JobId);
+            if (!string.IsNullOrWhiteSpace(job.ClientId))
+                affectedClientIds.Add(job.ClientId);
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        var summaryVi = isAdmin
+            ? (string.IsNullOrWhiteSpace(effectiveClientId)
+                ? $"Quản trị viên đã dọn sạch toàn bộ {clearedIds.Count} lệnh in trong hàng chờ Máy chủ."
+                : $"Quản trị viên đã dọn sạch {clearedIds.Count} lệnh in của máy '{scopeDisplayVi}'.")
+            : $"Máy Client '{scopeDisplayVi}' đã gửi yêu cầu dọn sạch {clearedIds.Count} lệnh in đang treo của máy đó.";
+
+        _logger.Information("[CLEAR-QUEUE] {Summary}", summaryVi);
+
+        var response = new ClearQueueResponse(
+            true,
+            clearedIds.Count,
+            effectiveClientId,
+            scopeDisplayVi,
+            summaryVi,
+            clearedIds);
+
+        // Notify Admins and strictly the affected Client(s) in real time
+        foreach (var job in jobsToClear)
+        {
+            var dto = MapJobDto(job);
+            await _hub.Clients.Group("Admins").SendAsync("JobUpdated", dto, ct);
+            if (!string.IsNullOrWhiteSpace(job.ClientId))
+            {
+                await _hub.Clients.Group($"Client:{job.ClientId}").SendAsync("JobUpdated", dto, ct);
+            }
+        }
+
+        await _hub.Clients.Group("Admins").SendAsync("QueueCleared", response, ct);
+        foreach (var cid in affectedClientIds)
+        {
+            await _hub.Clients.Group($"Client:{cid}").SendAsync("QueueCleared", response, ct);
+        }
+
+        var health = await BuildServerInfoAsync(ct);
+        await _hub.Clients.All.SendAsync("ServerHealthUpdated", health, ct);
+
+        return (200, response);
     }
 
     public async Task<(bool Ok, string MessageVi, PrintJobDto? Job)> PauseOrResumeJobAsync(Guid jobId, bool pause, CancellationToken ct = default)

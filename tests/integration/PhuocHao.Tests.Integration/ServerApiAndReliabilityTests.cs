@@ -273,6 +273,116 @@ public class ServerApiAndReliabilityTests
             var diag = await adminHttp.GetFromJsonAsync<DiagnosticReportDto>("/api/v1/diagnostics");
             Assert.NotNull(diag);
             Assert.NotEmpty(diag!.Checks);
+
+            // 12. Clear Queue Isolation: Client A ONLY clears Client A (never Client B); Admin clears specific Client or ALL
+            var newPinResp = await adminHttp.PostAsJsonAsync("/api/v1/pairing-codes", new CreatePairingCodeRequest("Nhân sự", 60));
+            Assert.Equal(HttpStatusCode.OK, newPinResp.StatusCode);
+            var pinB = await newPinResp.Content.ReadFromJsonAsync<PairingCodeDto>();
+
+            var pairRespB = await anonClient.PostAsJsonAsync("/api/v1/clients/pair", new PairClientRequest(
+                "PH-CLIENT-NHANSU02", "PC-NHANSU02", "tranvanb", "Win11", "1.1.4", "192.168.1.22", pinB!.Code));
+            Assert.Equal(HttpStatusCode.OK, pairRespB.StatusCode);
+            var pairedB = await pairRespB.Content.ReadFromJsonAsync<PairClientResponse>();
+            Assert.True(pairedB!.Success);
+
+            using var clientBHttp = factory.CreateClient();
+            clientBHttp.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", pairedB.AccessToken);
+
+            var clientC_Id = "cli_c_extra";
+            var jobA1 = Guid.NewGuid();
+            var jobA2 = Guid.NewGuid();
+            var jobB1 = Guid.NewGuid();
+            var jobB2 = Guid.NewGuid();
+            var jobC1 = Guid.NewGuid();
+
+            await using (var db = await dbFactory.CreateDbContextAsync())
+            {
+                db.PairedClients.Add(new PairedClientEntity
+                {
+                    ClientId = clientC_Id,
+                    DeviceId = "PH-CLIENT-KHO03",
+                    MachineName = "PC-KHO03",
+                    DisplayName = "PC-KHO03",
+                    LastUserName = "levanc",
+                    Department = "Kho",
+                    TokenSha256 = Sha256Helper.ComputeBytesSha256(System.Text.Encoding.UTF8.GetBytes("tok-c")),
+                    IsAuthorized = true,
+                    PairedAtUtc = DateTimeOffset.UtcNow,
+                    LastSeenUtc = DateTimeOffset.UtcNow
+                });
+
+                db.PrintJobs.AddRange(
+                    new PrintJobEntity
+                    {
+                        JobId = jobA1, ClientId = paired.ClientId!, DeviceId = "PH-CLIENT-KETOAN01",
+                        TargetPrinterId = "prt_canon_kt", TargetPrinterName = "Canon LBP 2900",
+                        DocumentName = "A_Treo_Paused.pdf", SourcePageCount = 2, ExpectedRenderedPages = 2,
+                        Status = PrintJobStatus.Paused, Sha256Checksum = pdfSha, CreatedAtUtc = DateTimeOffset.UtcNow
+                    },
+                    new PrintJobEntity
+                    {
+                        JobId = jobA2, ClientId = paired.ClientId!, DeviceId = "PH-CLIENT-KETOAN01",
+                        TargetPrinterId = "prt_canon_kt", TargetPrinterName = "Canon LBP 2900",
+                        DocumentName = "A_Treo_Unknown.pdf", SourcePageCount = 1, ExpectedRenderedPages = 1,
+                        Status = PrintJobStatus.Unknown, Sha256Checksum = pdfSha, CreatedAtUtc = DateTimeOffset.UtcNow
+                    },
+                    new PrintJobEntity
+                    {
+                        JobId = jobB1, ClientId = pairedB.ClientId!, DeviceId = "PH-CLIENT-NHANSU02",
+                        TargetPrinterId = "prt_canon_kt", TargetPrinterName = "Canon LBP 2900",
+                        DocumentName = "B_Lenh_1.pdf", SourcePageCount = 4, ExpectedRenderedPages = 4,
+                        Status = PrintJobStatus.Paused, Sha256Checksum = pdfSha, CreatedAtUtc = DateTimeOffset.UtcNow
+                    },
+                    new PrintJobEntity
+                    {
+                        JobId = jobB2, ClientId = pairedB.ClientId!, DeviceId = "PH-CLIENT-NHANSU02",
+                        TargetPrinterId = "prt_canon_kt", TargetPrinterName = "Canon LBP 2900",
+                        DocumentName = "B_Lenh_2.pdf", SourcePageCount = 2, ExpectedRenderedPages = 2,
+                        Status = PrintJobStatus.Unknown, Sha256Checksum = pdfSha, CreatedAtUtc = DateTimeOffset.UtcNow
+                    },
+                    new PrintJobEntity
+                    {
+                        JobId = jobC1, ClientId = clientC_Id, DeviceId = "PH-CLIENT-KHO03",
+                        TargetPrinterId = "prt_canon_kt", TargetPrinterName = "Canon LBP 2900",
+                        DocumentName = "C_Lenh_Kho.pdf", SourcePageCount = 1, ExpectedRenderedPages = 1,
+                        Status = PrintJobStatus.Paused, Sha256Checksum = pdfSha, CreatedAtUtc = DateTimeOffset.UtcNow
+                    });
+                await db.SaveChangesAsync();
+            }
+
+            // 12a. Client A trying to clear Client B's queue MUST be rejected with 403 Forbidden!
+            var crossClearResp = await clientHttp.PostAsJsonAsync("/api/v1/jobs/clear-queue", new ClearQueueRequest(pairedB.ClientId, "cross-attack"));
+            Assert.Equal(HttpStatusCode.Forbidden, crossClearResp.StatusCode);
+
+            // 12b. Client A clears its own queue -> ONLY A1 & A2 are cancelled; B1, B2, C1 remain untouched!
+            var clearAResp = await clientHttp.PostAsJsonAsync("/api/v1/jobs/clear-queue", new ClearQueueRequest());
+            Assert.Equal(HttpStatusCode.OK, clearAResp.StatusCode);
+            var clearADto = await clearAResp.Content.ReadFromJsonAsync<ClearQueueResponse>();
+            Assert.NotNull(clearADto);
+            Assert.Equal(2, clearADto!.ClearedCount);
+
+            Assert.Equal(PrintJobStatus.Cancelled, (await orch.GetJobByIdAsync(jobA1))!.Status);
+            Assert.Equal(PrintJobStatus.Cancelled, (await orch.GetJobByIdAsync(jobA2))!.Status);
+            Assert.Equal(PrintJobStatus.Paused, (await orch.GetJobByIdAsync(jobB1))!.Status);
+            Assert.Equal(PrintJobStatus.Unknown, (await orch.GetJobByIdAsync(jobB2))!.Status);
+            Assert.Equal(PrintJobStatus.Paused, (await orch.GetJobByIdAsync(jobC1))!.Status);
+
+            // 12c. Admin selectively clears ONLY Client B -> B1 & B2 cancelled; C1 still untouched!
+            var adminClearB = await adminHttp.PostAsJsonAsync("/api/v1/jobs/clear-queue", new ClearQueueRequest(pairedB.ClientId));
+            Assert.Equal(HttpStatusCode.OK, adminClearB.StatusCode);
+            var adminClearBDto = await adminClearB.Content.ReadFromJsonAsync<ClearQueueResponse>();
+            Assert.Equal(2, adminClearBDto!.ClearedCount);
+            Assert.Equal(PrintJobStatus.Cancelled, (await orch.GetJobByIdAsync(jobB1))!.Status);
+            Assert.Equal(PrintJobStatus.Cancelled, (await orch.GetJobByIdAsync(jobB2))!.Status);
+            Assert.Equal(PrintJobStatus.Paused, (await orch.GetJobByIdAsync(jobC1))!.Status);
+
+            // 12d. Admin clears ALL remaining hanging jobs across all clients -> C1 cancelled; Completed job (idemJobId) remains Completed!
+            var adminClearAll = await adminHttp.PostAsJsonAsync("/api/v1/jobs/clear-queue", new ClearQueueRequest(null));
+            Assert.Equal(HttpStatusCode.OK, adminClearAll.StatusCode);
+            var adminClearAllDto = await adminClearAll.Content.ReadFromJsonAsync<ClearQueueResponse>();
+            Assert.Equal(1, adminClearAllDto!.ClearedCount);
+            Assert.Equal(PrintJobStatus.Cancelled, (await orch.GetJobByIdAsync(jobC1))!.Status);
+            Assert.Equal(PrintJobStatus.Completed, (await orch.GetJobByIdAsync(idemJobId))!.Status);
         }
         finally
         {

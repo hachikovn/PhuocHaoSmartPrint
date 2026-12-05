@@ -127,6 +127,19 @@ public partial class App : System.Windows.Application
             new Font(menu.Font, System.Drawing.FontStyle.Bold);
         menu.Items.Add("Danh sách máy in & Cài đặt", null, (_, _) => OpenSettingsTab(1));
         menu.Items.Add("Hàng đợi của tôi", null, (_, _) => OpenSettingsTab(2));
+        menu.Items.Add("Clear hàng chờ in của tôi...", null, async (_, _) =>
+        {
+            if (_engine is null) return;
+            var confirm = System.Windows.MessageBox.Show(
+                "Xác nhận hủy toàn bộ các lệnh in đang chờ / đang treo của riêng máy tính này trên Máy chủ và cục bộ?\n(Không ảnh hưởng tới lệnh in của máy khác)",
+                "Clear hàng chờ in của tôi",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (confirm != MessageBoxResult.Yes) return;
+
+            var (_, _, msg) = await _engine.ClearMyQueueEverywhereAsync();
+            ShowToastNotification("Clear hàng chờ", msg, DiagnosticSeverity.Ok);
+        });
         menu.Items.Add("Lịch sử in của tôi", null, (_, _) => OpenSettingsTab(3));
         menu.Items.Add(new Forms.ToolStripSeparator());
 

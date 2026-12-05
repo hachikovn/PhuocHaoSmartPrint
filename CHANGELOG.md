@@ -1,5 +1,16 @@
 # LỊCH SỬ THAY ĐỔI (CHANGELOG)
 
+## [1.1.4] — 2026-12-05
+
+### Bổ sung Tính năng Clear Hàng chờ In Cô lập theo từng Client & Chọn lọc trên Server
+- **Phía Máy trạm (`Client.Service`, `Client.Desktop`, `Client.Tray`)**:
+  - Bổ sung nút **Clear hàng chờ của tôi** trong tab *Hàng đợi của tôi* và mục **Clear hàng chờ in của tôi...** trên menu chuột phải khay hệ thống.
+  - Khi bấm Clear, Client tự động xóa các lệnh chờ cục bộ và gửi yêu cầu bảo mật lên Server để hủy toàn bộ các lệnh đang chờ, tạm dừng, lỗi hoặc đang treo trên Windows Spooler thuộc về **riêng máy Client đó** (hiển thị đồng bộ thời gian thực).
+- **Phía Máy chủ (`Server.Service`, `Server.Desktop`, `Server.PrintEngine`)**:
+  - Bổ sung endpoint `POST /api/v1/jobs/clear-queue` có kiểm tra cô lập nghiêm ngặt theo định danh Token: **Client A chỉ có thể hủy lệnh của Client A**, mọi yêu cầu chạm sang Client B đều bị chặn `403 Forbidden`.
+  - Hỗ trợ hủy triệt để cả tiến trình lệnh in dưới Windows Print Spooler (`JOB_CONTROL_CANCEL` + `JOB_CONTROL_DELETE`) của đúng các lệnh bị hủy mà không ảnh hưởng lệnh đang in của máy khác.
+  - Trên giao diện Quản trị Server (tab *Tổng quan*, *Hàng đợi in* và *Máy khách Client*), Quản trị viên có thể tùy chọn **Clear hàng chờ của riêng 1 máy Client cụ thể** hoặc **Tất cả máy Client (Clear hết)**.
+
 ## [1.1.3] — 2026-12-04
 
 ### Bản vá Ký tự Rác Khổ giấy / Khay giấy từ Driver Máy in Epson/Brother (`DC_PAPERNAMES` & `DC_BINNAMES`)

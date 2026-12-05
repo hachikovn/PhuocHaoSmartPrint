@@ -28,6 +28,8 @@ public partial class ClientSettingsAndQueueWindow : Window
 
         _engine.UpdateAvailableDetected += upd =>
             Dispatcher.InvokeAsync(() => ApplyUpdateResultToUi(upd));
+        _engine.QueueChanged += () =>
+            Dispatcher.InvokeAsync(async () => await RefreshQueueAndHistoryTablesAsync());
 
         Loaded += async (_, _) =>
         {
@@ -87,7 +89,7 @@ public partial class ClientSettingsAndQueueWindow : Window
 
     private async Task RefreshQueueAndHistoryTablesAsync()
     {
-        LocalQueueGrid.ItemsSource = await _engine.GetLocalJobsAsync();
+        LocalQueueGrid.ItemsSource = await _engine.GetMyActiveQueueRowsAsync();
         ServerHistoryGrid.ItemsSource = await _engine.FetchMyServerHistoryAsync();
     }
 
@@ -284,10 +286,32 @@ public partial class ClientSettingsAndQueueWindow : Window
 
     private async void OnCancelLocalJobClicked(object sender, RoutedEventArgs e)
     {
-        if (LocalQueueGrid.SelectedItem is LocalClientJobEntity item)
+        if (LocalQueueGrid.SelectedItem is ClientQueueRowDto item)
         {
-            await _engine.CancelCapturedOrOfflineJobAsync(item.JobId);
+            await _engine.CancelMyJobEverywhereAsync(item.JobId);
             await RefreshQueueAndHistoryTablesAsync();
+        }
+    }
+
+    private async void OnClearMyQueueClicked(object sender, RoutedEventArgs e)
+    {
+        var confirm = MessageBox.Show(
+            "Bạn có muốn hủy toàn bộ các lệnh in đang chờ / đang treo của riêng máy tính này (trên cả Máy chủ và cục bộ)?\n\nLưu ý: Các lệnh in của máy tính nhân viên khác sẽ KHÔNG bị ảnh hưởng.",
+            "Xác nhận Clear hàng chờ của tôi",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            var (_, _, msg) = await _engine.ClearMyQueueEverywhereAsync();
+            await RefreshQueueAndHistoryTablesAsync();
+            MessageBox.Show(msg, "Clear hàng chờ", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Lỗi khi xóa hàng chờ: {ex.Message}", "Lỗi", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }

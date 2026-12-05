@@ -23,6 +23,8 @@ public sealed class ChartBarItem
     public double BarHeightPx { get; init; }
 }
 
+public sealed record ClearQueueScopeItem(string? ClientId, string DisplayLabel);
+
 public sealed class ServerMainViewModel : ObservableObject
 {
     private readonly ServerAdminApiService _api;
@@ -77,10 +79,12 @@ public sealed class ServerMainViewModel : ObservableObject
 
     private PrintJobDto? _selectedQueueJob;
     private PrinterInfoDto? _redirectTargetPrinter;
+    private ClearQueueScopeItem? _selectedClearQueueScope;
 
     public ObservableCollection<PrinterInfoDto> Printers { get; } = new();
     public ObservableCollection<PrinterInfoDto> PhysicalTargetPrinters { get; } = new();
     public ObservableCollection<ClientNodeDto> Clients { get; } = new();
+    public ObservableCollection<ClearQueueScopeItem> ClearQueueScopes { get; } = new();
     public ObservableCollection<PrintJobDto> ActiveQueue { get; } = new();
     public ObservableCollection<PrintJobDto> HistoryJobs { get; } = new();
     public ObservableCollection<BreakdownStatItemDto> PrinterStats { get; } = new();
@@ -228,6 +232,7 @@ public sealed class ServerMainViewModel : ObservableObject
 
     public PrintJobDto? SelectedQueueJob { get => _selectedQueueJob; set => SetProperty(ref _selectedQueueJob, value); }
     public PrinterInfoDto? RedirectTargetPrinter { get => _redirectTargetPrinter; set => SetProperty(ref _redirectTargetPrinter, value); }
+    public ClearQueueScopeItem? SelectedClearQueueScope { get => _selectedClearQueueScope; set => SetProperty(ref _selectedClearQueueScope, value); }
 
     public RelayCommand SwitchTabCommand { get; }
     public AsyncRelayCommand RefreshAllCommand { get; }
@@ -243,6 +248,8 @@ public sealed class ServerMainViewModel : ObservableObject
     public AsyncRelayCommand InstallAvailableUpdateCommand { get; }
     public AsyncRelayCommand SaveClientCommand { get; }
     public AsyncRelayCommand RevokeClientCommand { get; }
+    public AsyncRelayCommand ClearSelectedClientQueueCommand { get; }
+    public AsyncRelayCommand ClearQueueCommand { get; }
     public AsyncRelayCommand CancelJobCommand { get; }
     public AsyncRelayCommand PauseResumeJobCommand { get; }
     public AsyncRelayCommand BoostJobPriorityCommand { get; }
@@ -278,6 +285,16 @@ public sealed class ServerMainViewModel : ObservableObject
             return RefreshQueueAndKpiOnlyAsync();
         });
         _api.ServerHealthUpdated += _ => Application.Current.Dispatcher.InvokeAsync(RefreshQueueAndKpiOnlyAsync);
+        _api.QueueCleared += res => Application.Current.Dispatcher.InvokeAsync(async () =>
+        {
+            await RefreshQueueAndKpiOnlyAsync();
+            if (!string.IsNullOrWhiteSpace(res.MessageVi))
+                StatusBannerText = res.MessageVi;
+        });
+
+        var allScope = new ClearQueueScopeItem(null, "Tất cả máy Client (Clear hết)");
+        ClearQueueScopes.Add(allScope);
+        _selectedClearQueueScope = allScope;
 
         SwitchTabCommand = new RelayCommand(p => { if (p is string t) ActiveTab = t; });
         RefreshAllCommand = new AsyncRelayCommand(RefreshAllAsync);
@@ -305,6 +322,8 @@ public sealed class ServerMainViewModel : ObservableObject
         InstallAvailableUpdateCommand = new AsyncRelayCommand(DownloadAndInstallServerUpdateAsync);
         SaveClientCommand = new AsyncRelayCommand(SaveSelectedClientAsync);
         RevokeClientCommand = new AsyncRelayCommand(RevokeSelectedClientAsync);
+        ClearSelectedClientQueueCommand = new AsyncRelayCommand(ClearSelectedClientQueueAsync);
+        ClearQueueCommand = new AsyncRelayCommand(ExecuteClearQueueByScopeAsync);
         CancelJobCommand = new AsyncRelayCommand(async p =>
         {
             var job = p as PrintJobDto ?? SelectedQueueJob;
@@ -488,6 +507,33 @@ public sealed class ServerMainViewModel : ObservableObject
         {
             SelectedClient = Clients.FirstOrDefault();
         }
+
+        RebuildClearQueueScopes(incoming);
+    }
+
+    private void RebuildClearQueueScopes(IReadOnlyList<ClientNodeDto> clients)
+    {
+        var prevScopeClientId = SelectedClearQueueScope?.ClientId;
+        var items = new List<ClearQueueScopeItem>
+        {
+            new(null, "Tất cả máy Client (Clear hết)")
+        };
+
+        foreach (var c in clients)
+        {
+            var userSuffix = string.IsNullOrWhiteSpace(c.LastUserName) ? c.IpAddress : c.LastUserName;
+            items.Add(new ClearQueueScopeItem(c.ClientId, $"Chỉ máy: {c.DisplayName} ({userSuffix})"));
+        }
+
+        SyncCollectionByKey(
+            ClearQueueScopes,
+            items,
+            x => x.ClientId ?? "__ALL__",
+            (a, b) => a.DisplayLabel == b.DisplayLabel);
+
+        SelectedClearQueueScope = ClearQueueScopes.FirstOrDefault(x =>
+            string.Equals(x.ClientId, prevScopeClientId, StringComparison.OrdinalIgnoreCase))
+            ?? ClearQueueScopes.FirstOrDefault();
     }
 
     private static void SyncCollectionByKey<T>(
@@ -706,6 +752,48 @@ public sealed class ServerMainViewModel : ObservableObject
         var (_, msg) = await _api.RevokeClientAsync(SelectedClient.ClientId);
         MessageBox.Show(msg, "Hoàn tất", MessageBoxButton.OK, MessageBoxImage.Information);
         await RefreshAllAsync();
+    }
+
+    private async Task ClearSelectedClientQueueAsync()
+    {
+        if (SelectedClient is null) return;
+        var confirm = MessageBox.Show(
+            $"Xác nhận hủy toàn bộ các lệnh in đang chờ / đang treo của riêng máy '{SelectedClient.DisplayName}' ({SelectedClient.LastUserName})?\n\nLưu ý: Lệnh in của các máy Client khác sẽ KHÔNG bị ảnh hưởng.",
+            "Xác nhận Clear hàng chờ của Client",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        var res = await _api.ClearQueueAsync(SelectedClient.ClientId);
+        if (res is not null)
+        {
+            MessageBox.Show(res.MessageVi, "Kết quả Clear hàng chờ", MessageBoxButton.OK, MessageBoxImage.Information);
+            await RefreshAllAsync();
+        }
+    }
+
+    private async Task ExecuteClearQueueByScopeAsync()
+    {
+        var targetClientId = SelectedClearQueueScope?.ClientId;
+        var scopeLabel = SelectedClearQueueScope?.DisplayLabel ?? "Tất cả máy Client (Clear hết)";
+
+        string promptVi = string.IsNullOrWhiteSpace(targetClientId)
+            ? "Bạn có chắc chắn muốn XÓA SẠCH TOÀN BỘ HÀNG CHỜ IN của TẤT CẢ các máy Client trên Máy chủ (bao gồm các lệnh đang chờ, tạm dừng, lỗi hoặc đang treo trên Spooler)?"
+            : $"Bạn có chắc chắn muốn xóa toàn bộ các lệnh in đang chờ / đang treo của '{scopeLabel}'?\n\nCác máy Client khác hoàn toàn không bị ảnh hưởng.";
+
+        var confirm = MessageBox.Show(
+            promptVi,
+            "Xác nhận Clear hàng chờ in",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        var res = await _api.ClearQueueAsync(targetClientId);
+        if (res is not null)
+        {
+            MessageBox.Show(res.MessageVi, "Hoàn tất Clear hàng chờ", MessageBoxButton.OK, MessageBoxImage.Information);
+            await RefreshAllAsync();
+        }
     }
 
     private async Task RedirectSelectedJobAsync()

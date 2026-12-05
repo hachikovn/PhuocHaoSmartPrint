@@ -104,3 +104,15 @@ public sealed record ChangeJobPriorityRequest(
 public sealed record ResolveUnknownJobRequest(
     string Resolution, // "MarkCompleted" | "ReprintConfirmed" | "Cancel"
     string ConfirmedBy);
+
+public sealed record ClearQueueRequest(
+    string? TargetClientId = null,
+    string? ReasonVi = null);
+
+public sealed record ClearQueueResponse(
+    bool Success,
+    int ClearedCount,
+    string? TargetClientId,
+    string ScopeDisplayNameVi,
+    string MessageVi,
+    IReadOnlyList<Guid> ClearedJobIds);

@@ -4,7 +4,7 @@ public static class BrandConstants
 {
     public const string ProductName = "Phước Hào Smart Print";
     public const string CompanyName = "Công ty TNHH SX-TM Phước Hào";
-    public const string CurrentVersion = "1.1.3";
+    public const string CurrentVersion = "1.1.4";
     public const string AuthorName = "Đỗ Hồng Minh";
     public const string SupportPhone = "0965924444";
     public const string SupportPhoneFormatted = "0965 924 444";

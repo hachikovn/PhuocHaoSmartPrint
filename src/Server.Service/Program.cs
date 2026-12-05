@@ -382,6 +382,17 @@ v1.MapPost("/jobs/{id:guid}/cancel", async (Guid id, ClaimsPrincipal user, Serve
     return ok ? Results.Ok(job) : Results.BadRequest(new { message = msg });
 }).RequireAuthorization("ClientOrAdmin");
 
+v1.MapPost("/jobs/clear-queue", async (ClearQueueRequest? req, ClaimsPrincipal user, ServerCoreOrchestrator orch, CancellationToken ct) =>
+{
+    bool isAdmin = user.IsInRole(AuthRoles.Admin);
+    string clientId = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+    string callerName = user.Identity?.Name ?? clientId;
+    var (statusCode, resp) = await orch.ClearQueueAsync(clientId, callerName, isAdmin, req, ct);
+    return statusCode == 200
+        ? Results.Ok(resp)
+        : Results.Json(resp, statusCode: statusCode);
+}).RequireAuthorization("ClientOrAdmin");
+
 v1.MapPost("/jobs/{id:guid}/retry", async (Guid id, ClaimsPrincipal user, ServerCoreOrchestrator orch, CancellationToken ct) =>
 {
     bool isAdmin = user.IsInRole(AuthRoles.Admin);

@@ -145,10 +145,14 @@
                 <Border Background="White" Padding="16">
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top" LastChildFill="False" Margin="0,0,0,10">
-                            <TextBlock DockPanel.Dock="Left" Text="Các lệnh đang lưu cục bộ (Offline) hoặc chờ gửi lên máy chủ" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                                <TextBlock Text="Hàng chờ in của máy tôi (gồm lệnh cục bộ &amp; lệnh đang chờ/treo trên Máy chủ)" FontWeight="SemiBold" />
+                                <TextBlock Text="Lưu ý: Bấm 'Clear hàng chờ của tôi' chỉ hủy các lệnh của riêng máy này, tuyệt đối không ảnh hưởng máy khác." FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" />
+                            </StackPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Style="{StaticResource SecondaryButtonStyle}" Content="Làm mới" Click="OnRefreshQueuesClicked" Margin="0,0,8,0" />
-                                <Button Style="{StaticResource DangerButtonStyle}" Content="Hủy lệnh đang chọn" Click="OnCancelLocalJobClicked" />
+                                <Button Style="{StaticResource SecondaryButtonStyle}" Content="Hủy lệnh đang chọn" Click="OnCancelLocalJobClicked" Margin="0,0,8,0" />
+                                <Button Style="{StaticResource DangerButtonStyle}" FontWeight="Bold" Content="Clear hàng chờ của tôi" Click="OnClearMyQueueClicked" />
                             </StackPanel>
                         </DockPanel>
                         <DataGrid x:Name="LocalQueueGrid">
@@ -157,7 +161,7 @@
                                 <DataGridTextColumn Header="Tài liệu" Binding="{Binding DocumentName}" Width="1.5*" />
                                 <DataGridTextColumn Header="Máy in đích" Binding="{Binding TargetPrinterName}" Width="1.2*" />
                                 <DataGridTextColumn Header="Số trang" Binding="{Binding SourcePageCount}" Width="75" />
-                                <DataGridTextColumn Header="Trạng thái" Binding="{Binding Status}" Width="130" />
+                                <DataGridTextColumn Header="Trạng thái" Binding="{Binding StatusTextVi}" Width="145" />
                                 <DataGridTextColumn Header="Ghi chú" Binding="{Binding ErrorMessageVi}" Width="1.4*" />
                             </DataGrid.Columns>
                         </DataGrid>

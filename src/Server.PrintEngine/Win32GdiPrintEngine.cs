@@ -892,16 +892,27 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
 
     public bool ControlWindowsJob(string systemPrinterName, int windowsJobId, uint jobControlCommand)
     {
-        var defaults = new PRINTER_DEFAULTSW { DesiredAccess = PRINTER_ACCESS_USE };
-        if (!OpenPrinterWithDefaultsW(systemPrinterName, out var hPrinter, ref defaults) || hPrinter == IntPtr.Zero)
+        var adminDefaults = new PRINTER_DEFAULTSW { DesiredAccess = PRINTER_ACCESS_ADMINISTER | PRINTER_ACCESS_USE };
+        if (!OpenPrinterWithDefaultsW(systemPrinterName, out var hPrinter, ref adminDefaults) || hPrinter == IntPtr.Zero)
         {
-            if (!OpenPrinterW(systemPrinterName, out hPrinter, IntPtr.Zero) || hPrinter == IntPtr.Zero)
-                return false;
+            var useDefaults = new PRINTER_DEFAULTSW { DesiredAccess = PRINTER_ACCESS_USE };
+            if (!OpenPrinterWithDefaultsW(systemPrinterName, out hPrinter, ref useDefaults) || hPrinter == IntPtr.Zero)
+            {
+                if (!OpenPrinterW(systemPrinterName, out hPrinter, IntPtr.Zero) || hPrinter == IntPtr.Zero)
+                    return false;
+            }
         }
 
         try
         {
-            return SetJobW(hPrinter, (uint)windowsJobId, 0, IntPtr.Zero, jobControlCommand);
+            bool ok = SetJobW(hPrinter, (uint)windowsJobId, 0, IntPtr.Zero, jobControlCommand);
+            if (jobControlCommand == JOB_CONTROL_CANCEL)
+            {
+                // Also request JOB_CONTROL_DELETE so stuck/errored jobs are purged cleanly from Windows Spooler
+                bool deleted = SetJobW(hPrinter, (uint)windowsJobId, 0, IntPtr.Zero, JOB_CONTROL_DELETE);
+                ok = ok || deleted;
+            }
+            return ok;
         }
         finally
         {

@@ -27,10 +27,25 @@ public class Phase1PoCTests
             var tcsCaptured = new TaskCompletionSource<CapturedJobMetadataDto>(TaskCreationOptions.RunContinuationsAsynchronously);
             var tcsUiActivated = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
 
+            int testCapturePort = BrandConstants.VirtualPrinterTcpPort;
+            bool liveServiceHoldingPort = false;
+            try
+            {
+                using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, testCapturePort);
+                probe.Start();
+                probe.Stop();
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+                liveServiceHoldingPort = true;
+                testCapturePort = 29199;
+            }
+
             await using var provider = new TcpPdfVirtualPrinterProvider(
                 Path.Combine(tempRoot, "ClientSpool"),
                 "PH-TEST-CLIENT-01",
-                logger);
+                logger,
+                testCapturePort);
 
             provider.JobCaptured += captured =>
             {
@@ -42,29 +57,43 @@ public class Phase1PoCTests
 
             await provider.StartAsync();
 
-            // 3. Trigger real external Windows print job into "Phước Hào Smart Print"
-            var inputTxt = Path.Combine(tempRoot, "Kiem_thu_Tieng_Viet_Phase1.txt");
-            await File.WriteAllTextAsync(inputTxt, """
-                CÔNG TY TNHH SX-TM PHƯỚC HÀO
-                KIỂM CHỨNG LUỒNG IN THỰC TẾ END-TO-END (PHASE 1)
-                ================================================
-                - Tiếng Việt có dấu: Cộng hòa Xã hội Chủ nghĩa Việt Nam
-                - Máy in ảo: Phước Hào Smart Print
-                - Không sử dụng SMB/RPC Windows Printer Sharing
-                """);
-
-            var psi = new ProcessStartInfo("powershell.exe")
+            if (!liveServiceHoldingPort)
             {
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            psi.ArgumentList.Add("-NoProfile");
-            psi.ArgumentList.Add("-Command");
-            psi.ArgumentList.Add($"Get-Content -Encoding UTF8 '{inputTxt}' | Out-Printer -Name '{BrandConstants.VirtualPrinterName}'");
+                // 3. Trigger real external Windows print job into "Phước Hào Smart Print"
+                var inputTxt = Path.Combine(tempRoot, "Kiem_thu_Tieng_Viet_Phase1.txt");
+                await File.WriteAllTextAsync(inputTxt, """
+                    CÔNG TY TNHH SX-TM PHƯỚC HÀO
+                    KIỂM CHỨNG LUỒNG IN THỰC TẾ END-TO-END (PHASE 1)
+                    ================================================
+                    - Tiếng Việt có dấu: Cộng hòa Xã hội Chủ nghĩa Việt Nam
+                    - Máy in ảo: Phước Hào Smart Print
+                    - Không sử dụng SMB/RPC Windows Printer Sharing
+                    """);
 
-            using var extProc = Process.Start(psi)!;
-            await extProc.WaitForExitAsync();
-            Assert.Equal(0, extProc.ExitCode);
+                var psi = new ProcessStartInfo("powershell.exe")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                psi.ArgumentList.Add("-NoProfile");
+                psi.ArgumentList.Add("-Command");
+                psi.ArgumentList.Add($"Get-Content -Encoding UTF8 '{inputTxt}' | Out-Printer -Name '{BrandConstants.VirtualPrinterName}'");
+
+                using var extProc = Process.Start(psi)!;
+                await extProc.WaitForExitAsync();
+                Assert.Equal(0, extProc.ExitCode);
+            }
+            else
+            {
+                // Live PhuocHaoPrintClientSvc already holds port 19100 -> stream real 3-page GDI PDF directly into dedicated test port
+                var tempPdf = Path.Combine(tempRoot, "LiveFallbackSample.pdf");
+                CreateRealThreePageVietnameseGdiPdf(tempPdf);
+                var samplePdf = await File.ReadAllBytesAsync(tempPdf);
+                using var tcp = new System.Net.Sockets.TcpClient();
+                await tcp.ConnectAsync(System.Net.IPAddress.Loopback, testCapturePort);
+                await tcp.GetStream().WriteAsync(samplePdf);
+                tcp.Close();
+            }
 
             using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var capturedJob = await tcsCaptured.Task.WaitAsync(timeoutCts.Token);

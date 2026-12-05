@@ -22,6 +22,7 @@ public sealed class ServerAdminApiService : IAsyncDisposable
     public event Action<IReadOnlyList<PrinterInfoDto>>? PrintersUpdated;
     public event Action<IReadOnlyList<ClientNodeDto>>? ClientsUpdated;
     public event Action<ServerInfoDto>? ServerHealthUpdated;
+    public event Action<ClearQueueResponse>? QueueCleared;
 
     public async Task<(bool Ok, string MessageVi)> EnsureConnectedAsync(CancellationToken ct = default)
     {
@@ -81,6 +82,7 @@ public sealed class ServerAdminApiService : IAsyncDisposable
             _hub.On<List<PrinterInfoDto>>("PrintersUpdated", list => PrintersUpdated?.Invoke(list));
             _hub.On<List<ClientNodeDto>>("ClientsUpdated", list => ClientsUpdated?.Invoke(list));
             _hub.On<ServerInfoDto>("ServerHealthUpdated", s => ServerHealthUpdated?.Invoke(s));
+            _hub.On<ClearQueueResponse>("QueueCleared", r => QueueCleared?.Invoke(r));
 
             try { await _hub.StartAsync(ct); } catch { }
             IsConnected = true;
@@ -205,6 +207,17 @@ public sealed class ServerAdminApiService : IAsyncDisposable
         if (_client is null) return false;
         using var resp = await _client.RawClient.PostAsync($"api/v1/jobs/{jobId}/cancel", null, ct);
         return resp.IsSuccessStatusCode;
+    }
+
+    public async Task<ClearQueueResponse?> ClearQueueAsync(string? targetClientId = null, CancellationToken ct = default)
+    {
+        if (_client is null) return null;
+        using var resp = await _client.RawClient.PostAsJsonAsync(
+            "api/v1/jobs/clear-queue",
+            new ClearQueueRequest(targetClientId, "Quản trị viên yêu cầu dọn hàng chờ"),
+            ct);
+        if (!resp.IsSuccessStatusCode) return null;
+        return await resp.Content.ReadFromJsonAsync<ClearQueueResponse>(cancellationToken: ct);
     }
 
     public async Task<bool> PauseOrResumeJobAsync(Guid jobId, bool pause, CancellationToken ct = default)
