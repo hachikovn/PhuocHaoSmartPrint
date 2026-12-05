@@ -1,5 +1,17 @@
 # LỊCH SỬ THAY ĐỔI (CHANGELOG)
 
+## [1.1.5] — 2026-12-05
+
+### Hỗ trợ Chuẩn Khổ giấy Tùy chỉnh Hóa đơn `1/2 A4` (`210 × 148.5 mm`) cho Máy in Kim `EPSON LQ-310`
+- **Giữ nguyên tỷ lệ gốc của khổ giấy rộng theo chiều nạp (`PageLayoutCalculator.cs`)**:
+  - Sửa lỗi tự ý hoán đổi `Width`/`Height` theo `minDim`/`maxDim` đối với các khổ giấy đục lỗ liên tục có `Width > Height` ngay ở chế độ nạp dọc (`DMORIENT_PORTRAIT`, ví dụ `210 × 148.5 mm` trên `EPSON LQ-310`), chấm dứt hiện tượng tự xoay ngang 90° lệch khổ.
+  - Chống âm tọa độ lề trên (`destTop >= marginTop`) để không bao giờ bị cắt mất tiêu đề đầu phiếu.
+- **Tự động cắt phần giấy trắng nửa dưới trang A4 (`PdfDocumentService.cs`)**:
+  - Khi in từ phần mềm kế toán / Excel / trình duyệt qua *Microsoft Print To PDF* (mặc định xuất trang A4 `210 × 297 mm` có nội dung phiếu nằm ở nửa trên và nửa dưới trắng), hệ thống tự động nhận diện vùng trắng cuối trang và cắt chuẩn về `210 × 148.5 mm`, giữ nguyên 100% kích thước chữ mà không bị thu nhỏ 50%.
+- **Khóa chính xác `dmFormName` & Độ phân giải gốc `360 × 180 DPI` trên `DEVMODEW` (`Win32GdiPrintEngine.cs`)**:
+  - Ghi đầy đủ tên Form Windows Spooler (`dmFormName`) + `dmPaperSize` + kiểm chứng kích thước GDI thực tế (`DM_PAPERWIDTH | DM_PAPERLENGTH` dự phòng) để `EPSON LQ-310` dừng giấy đúng vạch xé `148.5 mm` thay vì kéo hết khổ A4 `297 mm`.
+  - Mở trần kết xuất gốc lên `360 DPI` khớp 1:1 với đầu kim `360 × 180 DPI` / `180 × 180 DPI` và hiển thị xem trước chuẩn WYSIWYG trên Client.
+
 ## [1.1.4] — 2026-12-05
 
 ### Bổ sung Tính năng Clear Hàng chờ In Cô lập theo từng Client & Chọn lọc trên Server

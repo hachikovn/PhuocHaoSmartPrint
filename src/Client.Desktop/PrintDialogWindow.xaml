@@ -83,10 +83,12 @@
                                 <ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Margin="0,0,8,0">
-                                <TextBlock Text="Hướng giấy" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />
+                                <TextBlock Text="Chiều khổ giấy" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />
                                 <UniformGrid Columns="2">
-                                    <RadioButton Content="Dọc" IsChecked="{Binding IsPortrait}" Margin="0,4,4,0" FontWeight="Medium" />
-                                    <RadioButton Content="Ngang" IsChecked="{Binding IsLandscape}" Margin="4,4,0,0" FontWeight="Medium" />
+                                    <RadioButton Content="Chuẩn (Dọc)" IsChecked="{Binding IsPortrait}" Margin="0,4,4,0" FontWeight="Medium"
+                                                 ToolTip="Giữ đúng chiều nạp khổ giấy của máy in (khuyên dùng cho khổ 210x148.5mm máy in kim)" />
+                                    <RadioButton Content="Xoay 90°" IsChecked="{Binding IsLandscape}" Margin="4,4,0,0" FontWeight="Medium"
+                                                 ToolTip="Xoay ngang 90 độ so với chiều nạp giấy mặc định" />
                                 </UniformGrid>
                             </StackPanel>
 
@@ -143,11 +145,18 @@
                             <TextBlock Text="Nhập tỷ lệ (%):" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" />
                             <TextBox Text="{Binding CustomScalePercent, UpdateSourceTrigger=PropertyChanged}" />
                         </DockPanel>
-                        <WrapPanel Margin="0,0,0,10">
+                        <WrapPanel Margin="0,0,0,4">
                             <CheckBox Content="Căn giữa trang" IsChecked="{Binding CenterOnPage}" Margin="0,0,12,2" FontSize="12" />
                             <CheckBox Content="Tự xoay khớp khổ" IsChecked="{Binding AutoRotate}" Margin="0,0,12,2" FontSize="12" />
                             <CheckBox Content="Gom bộ" IsChecked="{Binding Collate}" FontSize="12" />
                         </WrapPanel>
+                        <CheckBox Content="Tự cắt khoảng trắng cuối trang (Hóa đơn 1/2 A4 / Máy in kim)"
+                                  IsChecked="{Binding TrimTrailingBlankArea}"
+                                  Margin="0,0,0,10"
+                                  FontSize="11.8"
+                                  Foreground="#1E40AF"
+                                  FontWeight="Medium"
+                                  ToolTip="Tự động bỏ phần giấy trắng nửa dưới trang A4 để in vừa khít 100% lên giấy đục lỗ 210x148.5mm (LQ-310)" />
 
                         <!-- Page Range -->
                         <TextBlock Text="Phạm vi trang in" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />
@@ -210,7 +219,7 @@
                                 <Border.Effect>
                                     <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.18" />
                                 </Border.Effect>
-                                <Image Source="{Binding PreviewImage}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                                <Image Source="{Binding PreviewImage}" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality" />
                             </Border>
                         </ScrollViewer>
                     </Border>

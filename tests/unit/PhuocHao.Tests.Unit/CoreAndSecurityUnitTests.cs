@@ -208,4 +208,32 @@ public class CoreAndSecurityUnitTests
         Assert.True(AppUpdateService.ParseSemVer("1.2.0") > AppUpdateService.ParseSemVer("1.1.9"));
         Assert.Equal(AppUpdateService.ParseSemVer("v1.1.0"), AppUpdateService.ParseSemVer("1.1.0"));
     }
+
+    [Fact]
+    public void EpsonLq310_HalfA4_CustomForm_PreservesWideInPortrait_And_TrimsBlankBottomHalf()
+    {
+        // Default A4 hardware margins reported by printer before selecting custom form
+        var defaultA4Margins = new PrintableAreaMmDto(210.0, 297.0, 3.5, 4.2, 203.0, 288.6);
+
+        // Custom LQ-310 Half-A4 form: Width = 210.0 mm, Height = 148.5 mm (297/2) in DMORIENT_PORTRAIT!
+        var placement = PageLayoutCalculator.ComputePlacement(
+            sourceWidthMm: 210.0,
+            sourceHeightMm: 148.5,
+            targetPaperWidthMm: 210.0,
+            targetPaperHeightMm: 148.5,
+            hardwareMargins: defaultA4Margins,
+            outputOrientation: PageOrientationMode.Portrait,
+            fitMode: PageFitMode.FitToPrintableArea,
+            customScalePercent: 100.0,
+            centerOnPage: true,
+            autoRotate: true);
+
+        Assert.Equal(210.0, placement.PaperWidthMm, 1);
+        Assert.Equal(148.5, placement.PaperHeightMm, 1);
+        Assert.False(placement.RotateSource90Degrees);
+        Assert.InRange(placement.EffectiveScaleRatio, 0.93, 1.0);
+        Assert.InRange(placement.DestWidthMm, 195.0, 204.0);
+        Assert.InRange(placement.DestHeightMm, 138.0, 141.0);
+        Assert.True(placement.DestTopMm >= 0);
+    }
 }

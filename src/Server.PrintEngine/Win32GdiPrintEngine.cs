@@ -219,7 +219,7 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
     {
         var list = new List<PaperSizeOptionDto>();
         int count = DeviceCapabilitiesW(printer, port, DC_PAPERS, IntPtr.Zero, IntPtr.Zero);
-        if (count > 0 && count <= 512)
+        if (count > 0 && count <= 2048)
         {
             int namesByteLen = count * 64 * sizeof(char);
             var pIds = Marshal.AllocHGlobal(count * sizeof(short));
@@ -554,7 +554,7 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                                          && requestedCopies > 1;
                 int softwareOuterLoops = useHardwareCopies ? 1 : requestedCopies;
 
-                ApplyTicketToDevMode(pDevMode, ticket, caps, useHardwareCopies ? (short)requestedCopies : (short)1);
+                ApplyTicketToDevMode(pDevMode, ticket, caps, useHardwareCopies ? (short)requestedCopies : (short)1, forceExplicitDimensions: false);
 
                 // Let the vendor printer driver validate and merge DEVMODEW (preserving dmDriverExtra!)
                 DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevMode, pDevMode, DM_IN_BUFFER | DM_OUT_BUFFER);
@@ -571,6 +571,29 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                 }
 
                 var dcArea = ReadPrintableAreaFromDc(hdc);
+
+                // Verify driver honored custom form height/width (e.g. Epson LQ-310 210 x 148.5 mm);
+                // if driver reverted to A4 (297mm), retry with explicit DM_PAPERWIDTH | DM_PAPERLENGTH override!
+                double expectedDcW = ticket.Orientation == PageOrientationMode.Landscape ? ticket.OutputHeightMm : ticket.OutputWidthMm;
+                double expectedDcH = ticket.Orientation == PageOrientationMode.Landscape ? ticket.OutputWidthMm : ticket.OutputHeightMm;
+                if (expectedDcW >= 20 && expectedDcH >= 20 &&
+                    (Math.Abs(dcArea.PhysicalHeightMm - expectedDcH) > 8.0 || Math.Abs(dcArea.PhysicalWidthMm - expectedDcW) > 8.0))
+                {
+                    DeleteDC(hdc);
+                    hdc = IntPtr.Zero;
+                    ApplyTicketToDevMode(pDevMode, ticket, caps, useHardwareCopies ? (short)requestedCopies : (short)1, forceExplicitDimensions: true);
+                    DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevMode, pDevMode, DM_IN_BUFFER | DM_OUT_BUFFER);
+                    hdc = CreateDCW("WINSPOOL", systemPrinterName, null, pDevMode);
+                    if (hdc != IntPtr.Zero)
+                    {
+                        dcArea = ReadPrintableAreaFromDc(hdc);
+                    }
+                }
+
+                _logger.Information(
+                    "[PRINT-FORM] Printer='{Printer}', PaperId={PaperId}, Requested=({ReqW:0.#}x{ReqH:0.#}mm, {Orient}), ActualHdc=({DcW:0.#}x{DcH:0.#}mm, Printable={PrW:0.#}x{PrH:0.#}mm)",
+                    systemPrinterName, ticket.PaperId, expectedDcW, expectedDcH, ticket.Orientation,
+                    dcArea.PhysicalWidthMm, dcArea.PhysicalHeightMm, dcArea.PrintableWidthMm, dcArea.PrintableHeightMm);
                 int dpiX = Math.Clamp(GetDeviceCaps(hdc, LOGPIXELSX), 72, 600);
                 int dpiY = Math.Clamp(GetDeviceCaps(hdc, LOGPIXELSY), 72, 600);
                 int dcOffX = GetDeviceCaps(hdc, PHYSICALOFFSETX);
@@ -629,12 +652,23 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                         return new PrintExecutionResult(false, windowsJobId, renderedPages, null, "ERR_CANCELLED", "Lệnh in đã bị hủy theo yêu cầu.", null);
                     }
 
-                    var (srcWMm, srcHMm) = PdfDocumentService.GetPageSizeMm(pdfFilePath, pageIndex);
+                    double targetNativeW = ticket.OutputWidthMm > 10 ? ticket.OutputWidthMm : dcArea.PhysicalWidthMm;
+                    double targetNativeH = ticket.OutputHeightMm > 10 ? ticket.OutputHeightMm : dcArea.PhysicalHeightMm;
+                    double targetOrientedW = ticket.Orientation == PageOrientationMode.Landscape ? targetNativeH : targetNativeW;
+                    double targetOrientedH = ticket.Orientation == PageOrientationMode.Landscape ? targetNativeW : targetNativeH;
+
+                    var (srcWMm, srcHMm, cropTopMm) = PdfDocumentService.ResolveEffectivePageSizeMm(
+                        pdfFilePath,
+                        pageIndex,
+                        targetOrientedW,
+                        targetOrientedH,
+                        ticket.TrimTrailingBlankArea);
+
                     var placement = PageLayoutCalculator.ComputePlacement(
                         srcWMm,
                         srcHMm,
-                        ticket.OutputWidthMm > 10 ? ticket.OutputWidthMm : dcArea.PhysicalWidthMm,
-                        ticket.OutputHeightMm > 10 ? ticket.OutputHeightMm : dcArea.PhysicalHeightMm,
+                        targetNativeW,
+                        targetNativeH,
                         dcArea,
                         ticket.Orientation,
                         ticket.FitMode,
@@ -648,11 +682,12 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     int destW = Math.Max(1, (int)Math.Round(placement.DestWidthMm * hwDpiX / 25.4));
                     int destH = Math.Max(1, (int)Math.Round(placement.DestHeightMm * hwDpiY / 25.4));
 
-                    // Render crisp bitmap via PDFium capped to <= 300-400 DPI (~2480x3508 on A4) for optimal speed & sharpness
-                    int renderDpiX = Math.Min(dpiX, 300);
-                    int renderDpiY = Math.Min(dpiY, 300);
-                    int bmpW = Math.Clamp((int)Math.Round(placement.DestWidthMm * renderDpiX / 25.4), 64, 4960);
-                    int bmpH = Math.Clamp((int)Math.Round(placement.DestHeightMm * renderDpiY / 25.4), 64, 4960);
+                    // Support up to 360 DPI natively so 24-pin dot-matrix printers (Epson LQ-310: 360x180 or 360x360 DPI)
+                    // render at exact 1:1 pin resolution with zero fractional resampling blur!
+                    int renderDpiX = Math.Min(dpiX, 360);
+                    int renderDpiY = Math.Min(dpiY, 360);
+                    int bmpW = Math.Clamp((int)Math.Round(placement.DestWidthMm * renderDpiX / 25.4), 64, 5200);
+                    int bmpH = Math.Clamp((int)Math.Round(placement.DestHeightMm * renderDpiY / 25.4), 64, 5200);
 
                     var rendered = PdfDocumentService.RenderPageBgra(
                         pdfFilePath,
@@ -660,7 +695,8 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                         bmpW,
                         bmpH,
                         rotate90Degrees: placement.RotateSource90Degrees,
-                        forPrinting: true);
+                        forPrinting: true,
+                        cropTopHeightMm: cropTopMm);
 
                     if (StartPage(hdc) <= 0)
                     {
@@ -761,7 +797,7 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
         }, ct);
     }
 
-    private static void ApplyTicketToDevMode(IntPtr pDevMode, PrintTicketDto ticket, PrinterCapabilitiesDto caps, short hardwareCopies)
+    private static void ApplyTicketToDevMode(IntPtr pDevMode, PrintTicketDto ticket, PrinterCapabilitiesDto caps, short hardwareCopies, bool forceExplicitDimensions = false)
     {
         uint fields = (uint)Marshal.ReadInt32(pDevMode, Offset_dmFields);
 
@@ -769,10 +805,52 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
         Marshal.WriteInt16(pDevMode, Offset_dmOrientation, ticket.Orientation == PageOrientationMode.Landscape ? (short)2 : (short)1);
         fields |= DM_ORIENTATION;
 
+        var matchedPaper = caps.PaperSizes.FirstOrDefault(p => p.PaperId == ticket.PaperId)
+                           ?? caps.PaperSizes.FirstOrDefault(p =>
+                               Math.Abs(p.WidthMm - ticket.OutputWidthMm) <= 1.5 &&
+                               Math.Abs(p.HeightMm - ticket.OutputHeightMm) <= 1.5);
+
         if (ticket.PaperId > 0)
         {
-            Marshal.WriteInt16(pDevMode, Offset_dmPaperSize, ticket.PaperId);
+            Marshal.WriteInt16(pDevMode, Offset_dmPaperSize, matchedPaper?.PaperId ?? ticket.PaperId);
             fields |= DM_PAPERSIZE;
+        }
+
+        // Write exact Win32 Spooler Form Name (dmFormName[32]) & explicit 0.1mm dimensions!
+        // Crucial for Epson LQ-310 ESC/P2 custom Server Forms (e.g. 210 x 148.5 mm): without updating dmFormName,
+        // a leftover "A4" in default DEVMODEW causes DocumentPropertiesW to revert page feed length back to 297mm!
+        string? rawFormName = matchedPaper?.Name;
+        var formChars = new char[32];
+        if (!string.IsNullOrWhiteSpace(rawFormName) && rawFormName.Length <= 31)
+        {
+            rawFormName.CopyTo(0, formChars, 0, rawFormName.Length);
+            Marshal.Copy(formChars, 0, IntPtr.Add(pDevMode, Offset_dmFormName), 32);
+            fields |= DM_FORMNAME;
+        }
+        else
+        {
+            Marshal.Copy(formChars, 0, IntPtr.Add(pDevMode, Offset_dmFormName), 32);
+            fields &= ~DM_FORMNAME;
+        }
+
+        double formWMm = matchedPaper?.WidthMm ?? ticket.OutputWidthMm;
+        double formHMm = matchedPaper?.HeightMm ?? ticket.OutputHeightMm;
+        if (formWMm >= 20 && formHMm >= 20 && (forceExplicitDimensions || (matchedPaper?.PaperId ?? ticket.PaperId) == 256 || matchedPaper is null))
+        {
+            if (forceExplicitDimensions && caps.PaperSizes.Any(p => p.PaperId == 256))
+            {
+                Marshal.WriteInt16(pDevMode, Offset_dmPaperSize, 256); // DMPAPER_USER
+                fields |= DM_PAPERSIZE;
+            }
+            short widthTenthsMm = (short)Math.Clamp((int)Math.Round(formWMm * 10.0), 200, 32000);
+            short lengthTenthsMm = (short)Math.Clamp((int)Math.Round(formHMm * 10.0), 200, 32000);
+            Marshal.WriteInt16(pDevMode, Offset_dmPaperWidth, widthTenthsMm);
+            Marshal.WriteInt16(pDevMode, Offset_dmPaperLength, lengthTenthsMm);
+            fields |= DM_PAPERWIDTH | DM_PAPERLENGTH;
+        }
+        else
+        {
+            fields &= ~(DM_PAPERWIDTH | DM_PAPERLENGTH);
         }
 
         // Always lock driver scale to 100% so scaling is never applied twice!
@@ -822,7 +900,8 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
             fields |= DM_DEFAULTSOURCE;
         }
 
-        if (ticket.DpiX >= 72 && ticket.DpiY >= 72 && caps.Resolutions.Any(r => r.DpiX == ticket.DpiX))
+        if (ticket.DpiX >= 72 && ticket.DpiY >= 72 &&
+            caps.Resolutions.Any(r => r.DpiX == ticket.DpiX && r.DpiY == ticket.DpiY))
         {
             Marshal.WriteInt16(pDevMode, Offset_dmPrintQuality, (short)ticket.DpiX);
             Marshal.WriteInt16(pDevMode, Offset_dmYResolution, (short)ticket.DpiY);

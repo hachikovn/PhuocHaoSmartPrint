@@ -35,30 +35,56 @@ public static class PageLayoutCalculator
         sourceWidthMm = Math.Max(10.0, sourceWidthMm);
         sourceHeightMm = Math.Max(10.0, sourceHeightMm);
 
-        var minDim = Math.Min(Math.Max(20.0, targetPaperWidthMm), Math.Max(20.0, targetPaperHeightMm));
-        var maxDim = Math.Max(Math.Max(20.0, targetPaperWidthMm), Math.Max(20.0, targetPaperHeightMm));
+        var nativeW = Math.Max(20.0, targetPaperWidthMm);
+        var nativeH = Math.Max(20.0, targetPaperHeightMm);
 
-        var paperW = outputOrientation == PageOrientationMode.Landscape ? maxDim : minDim;
-        var paperH = outputOrientation == PageOrientationMode.Landscape ? minDim : maxDim;
+        // Preserve the printer form's true native Portrait (DMORIENT_PORTRAIT = 1) Width & Height!
+        // Tractor-feed dot-matrix forms like Epson LQ-310 Half-A4 (210 x 148.5 mm) have Width > Height in Portrait;
+        // swapping only happens when DMORIENT_LANDSCAPE (2) is explicitly chosen.
+        var paperW = outputOrientation == PageOrientationMode.Landscape ? nativeH : nativeW;
+        var paperH = outputOrientation == PageOrientationMode.Landscape ? nativeW : nativeH;
 
-        double marginLeft = 4.2, marginTop = 4.2, printableW = paperW - 8.4, printableH = paperH - 8.4;
+        double marginLeft = 3.5, marginTop = 3.5;
+        double printableW = Math.Max(10.0, paperW - 7.0);
+        double printableH = Math.Max(10.0, paperH - 7.0);
+
         if (hardwareMargins is not null && hardwareMargins.PhysicalWidthMm > 10 && hardwareMargins.PhysicalHeightMm > 10)
         {
-            var hwLandscape = hardwareMargins.PhysicalWidthMm > hardwareMargins.PhysicalHeightMm;
-            var outLandscape = outputOrientation == PageOrientationMode.Landscape;
-            if (hwLandscape == outLandscape)
+            bool sameDimensions =
+                Math.Abs(hardwareMargins.PhysicalWidthMm - paperW) <= 4.0 &&
+                Math.Abs(hardwareMargins.PhysicalHeightMm - paperH) <= 4.0;
+
+            bool swappedDimensions =
+                Math.Abs(hardwareMargins.PhysicalWidthMm - paperH) <= 4.0 &&
+                Math.Abs(hardwareMargins.PhysicalHeightMm - paperW) <= 4.0;
+
+            if (sameDimensions)
             {
                 marginLeft = Math.Max(0, hardwareMargins.OffsetLeftMm);
                 marginTop = Math.Max(0, hardwareMargins.OffsetTopMm);
                 printableW = Math.Max(10, Math.Min(paperW - marginLeft, hardwareMargins.PrintableWidthMm));
                 printableH = Math.Max(10, Math.Min(paperH - marginTop, hardwareMargins.PrintableHeightMm));
             }
-            else
+            else if (swappedDimensions)
             {
                 marginLeft = Math.Max(0, hardwareMargins.OffsetTopMm);
                 marginTop = Math.Max(0, hardwareMargins.OffsetLeftMm);
                 printableW = Math.Max(10, Math.Min(paperW - marginLeft, hardwareMargins.PrintableHeightMm));
                 printableH = Math.Max(10, Math.Min(paperH - marginTop, hardwareMargins.PrintableWidthMm));
+            }
+            else
+            {
+                // Hardware margins came from the printer's default paper (e.g. A4), while user selected a custom form (e.g. 210x148.5mm):
+                // preserve the hardware edge margin thicknesses on the selected paper dimensions!
+                double leftM = Math.Clamp(hardwareMargins.OffsetLeftMm, 0.0, 12.0);
+                double topM = Math.Clamp(hardwareMargins.OffsetTopMm, 0.0, 12.0);
+                double rightM = Math.Clamp(hardwareMargins.PhysicalWidthMm - hardwareMargins.OffsetLeftMm - hardwareMargins.PrintableWidthMm, 0.0, 12.0);
+                double bottomM = Math.Clamp(hardwareMargins.PhysicalHeightMm - hardwareMargins.OffsetTopMm - hardwareMargins.PrintableHeightMm, 0.0, 12.0);
+
+                marginLeft = leftM;
+                marginTop = topM;
+                printableW = Math.Max(10.0, paperW - leftM - rightM);
+                printableH = Math.Max(10.0, paperH - topM - bottomM);
             }
         }
 
@@ -82,10 +108,11 @@ public static class PageLayoutCalculator
         double destW = effSrcW * scale;
         double destH = effSrcH * scale;
 
-        double destLeft = centerOnPage
+        // Never shift top/left into negative coordinates if content exceeds printable area (prevents header clipping!)
+        double destLeft = (centerOnPage && destW < printableW)
             ? marginLeft + (printableW - destW) / 2.0
             : marginLeft;
-        double destTop = centerOnPage
+        double destTop = (centerOnPage && destH < printableH)
             ? marginTop + (printableH - destH) / 2.0
             : marginTop;
 

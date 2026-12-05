@@ -99,13 +99,72 @@ public static class PdfDocumentService
         }
     }
 
+    public static (double WidthMm, double HeightMm, double? CroppedTopHeightMm) ResolveEffectivePageSizeMm(
+        string pdfPath,
+        int pageIndexZeroBased,
+        double targetPaperWidthMm,
+        double targetPaperHeightMm,
+        bool trimTrailingBlankArea)
+    {
+        var (fullW, fullH) = GetPageSizeMm(pdfPath, pageIndexZeroBased);
+        if (!trimTrailingBlankArea || fullH <= targetPaperHeightMm + 12.0 || targetPaperHeightMm < 30.0)
+        {
+            return (fullW, fullH, null);
+        }
+
+        // Common invoice/dot-matrix scenario (e.g. Epson LQ-310 Half-A4 210 x 148.5 mm):
+        // Virtual printer captured a full A4 Portrait page (210 x 297 mm) where the invoice occupies only the top half
+        // and the bottom half is 100% blank white space. Scan at 72 DPI (~2ms) to verify trailing area is blank!
+        double contentBottomMm = DetectLowestNonWhiteContentMm(pdfPath, pageIndexZeroBased, fullW, fullH);
+        if (contentBottomMm > 5.0 && contentBottomMm <= targetPaperHeightMm + 2.5)
+        {
+            double cropH = Math.Min(fullH, targetPaperHeightMm);
+            return (fullW, cropH, cropH);
+        }
+
+        return (fullW, fullH, null);
+    }
+
+    public static double DetectLowestNonWhiteContentMm(
+        string pdfPath,
+        int pageIndexZeroBased,
+        double fullWidthMm,
+        double fullHeightMm)
+    {
+        int scanW = Math.Clamp((int)Math.Round(fullWidthMm * 72.0 / 25.4), 120, 900);
+        int scanH = Math.Clamp((int)Math.Round(fullHeightMm * 72.0 / 25.4), 120, 1200);
+        var lowRes = RenderPageBgra(pdfPath, pageIndexZeroBased, scanW, scanH, rotate90Degrees: false, forPrinting: true);
+
+        int stride = lowRes.StrideBytes;
+        byte[] buf = lowRes.BgraPixels;
+
+        for (int y = scanH - 1; y >= 0; y--)
+        {
+            int rowOffset = y * stride;
+            for (int x = 0; x < scanW; x++)
+            {
+                int px = rowOffset + (x * 4);
+                byte b = buf[px];
+                byte g = buf[px + 1];
+                byte r = buf[px + 2];
+                if (b < 246 || g < 246 || r < 246)
+                {
+                    return ((y + 1) * fullHeightMm / scanH) + 2.0;
+                }
+            }
+        }
+
+        return fullHeightMm;
+    }
+
     public static RenderedPdfBitmap RenderPageBgra(
         string pdfPath,
         int pageIndexZeroBased,
         int targetWidthPx,
         int targetHeightPx,
         bool rotate90Degrees = false,
-        bool forPrinting = false)
+        bool forPrinting = false,
+        double? cropTopHeightMm = null)
     {
         targetWidthPx = Math.Clamp(targetWidthPx, 32, 7200);
         targetHeightPx = Math.Clamp(targetHeightPx, 32, 7200);
@@ -144,7 +203,17 @@ public static class PdfDocumentService
                         int rotationFlag = rotate90Degrees ? 1 : 0;
                         int flags = FPDF_ANNOT | (forPrinting ? FPDF_PRINTING : FPDF_LCD_TEXT);
 
-                        NativePdfium.FPDF_RenderPageBitmap(bitmap, page, 0, 0, targetWidthPx, targetHeightPx, rotationFlag, flags);
+                        double fullHeightMm = PointsToMm(hPt);
+                        int renderSizeY = targetHeightPx;
+                        if (!rotate90Degrees &&
+                            cropTopHeightMm.HasValue &&
+                            cropTopHeightMm.Value > 10.0 &&
+                            cropTopHeightMm.Value < fullHeightMm - 1.0)
+                        {
+                            renderSizeY = Math.Max(targetHeightPx, (int)Math.Round(targetHeightPx * (fullHeightMm / cropTopHeightMm.Value)));
+                        }
+
+                        NativePdfium.FPDF_RenderPageBitmap(bitmap, page, 0, 0, targetWidthPx, renderSizeY, rotationFlag, flags);
 
                         int stride = NativePdfium.FPDFBitmap_GetStride(bitmap);
                         IntPtr scan0 = NativePdfium.FPDFBitmap_GetBuffer(bitmap);

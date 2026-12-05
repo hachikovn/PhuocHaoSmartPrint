@@ -31,6 +31,11 @@ B. Trên Máy tính nhân viên (Client):
    3) Khi cần in từ Word, Excel, Chrome, PDF...:
       - Nhấn Ctrl + P -> chọn máy in "Phước Hào Smart Print" -> chọn máy in đích,
         số bản, khổ giấy trên cửa sổ xem trước -> bấm "In ngay".
+      - Đối với máy in kim đục lỗ liên tục (ví dụ EPSON LQ-310 dùng khổ hóa đơn
+        1/2 A4 = 210 x 148.5 mm): Chỉ cần chọn đúng tên khổ giấy 210 x 148.5 mm
+        của máy in kim và để chế độ "Chuẩn (Dọc)" + tích "Tự cắt khoảng trắng cuối
+        trang (Hóa đơn 1/2 A4 / Máy in kim)". Hệ thống tự động bỏ nửa trắng thừa
+        cuối trang A4, in đúng 100% chiều rộng 210 mm và dừng đúng vạch xé 148.5 mm.
    4) Xóa / Clear hàng chờ lệnh in đang treo:
       - Phía Client: Mở tab "Hàng đợi của tôi" -> bấm "Clear hàng chờ của tôi"
         (hoặc chuột phải biểu tượng dưới khay hệ thống -> "Clear hàng chờ in của tôi...").

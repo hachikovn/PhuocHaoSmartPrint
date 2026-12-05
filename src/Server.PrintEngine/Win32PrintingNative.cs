@@ -49,6 +49,8 @@ internal static class Win32PrintingNative
 
     public const uint DM_ORIENTATION = 0x00000001;
     public const uint DM_PAPERSIZE = 0x00000002;
+    public const uint DM_PAPERLENGTH = 0x00000004;
+    public const uint DM_PAPERWIDTH = 0x00000008;
     public const uint DM_SCALE = 0x00000010;
     public const uint DM_COPIES = 0x00000100;
     public const uint DM_DEFAULTSOURCE = 0x00000200;
@@ -57,6 +59,7 @@ internal static class Win32PrintingNative
     public const uint DM_DUPLEX = 0x00001000;
     public const uint DM_YRESOLUTION = 0x00002000;
     public const uint DM_COLLATE = 0x00008000;
+    public const uint DM_FORMNAME = 0x00010000;
 
     public const ushort DC_PAPERS = 2;
     public const ushort DC_PAPERSIZE = 3;
@@ -90,6 +93,8 @@ internal static class Win32PrintingNative
     public const int Offset_dmFields = 72;        // uint
     public const int Offset_dmOrientation = 76;   // short (1=Portrait, 2=Landscape)
     public const int Offset_dmPaperSize = 78;     // short
+    public const int Offset_dmPaperLength = 80;   // short (0.1 mm units)
+    public const int Offset_dmPaperWidth = 82;    // short (0.1 mm units)
     public const int Offset_dmScale = 84;         // short
     public const int Offset_dmCopies = 86;        // short
     public const int Offset_dmDefaultSource = 88; // short
@@ -98,6 +103,7 @@ internal static class Win32PrintingNative
     public const int Offset_dmDuplex = 94;        // short (1=Simplex, 2=Vertical, 3=Horizontal)
     public const int Offset_dmYResolution = 96;   // short (DPI Y)
     public const int Offset_dmCollate = 100;      // short (0=False, 1=True)
+    public const int Offset_dmFormName = 102;     // WCHAR[32] (64 bytes)
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct PRINTER_DEFAULTSW

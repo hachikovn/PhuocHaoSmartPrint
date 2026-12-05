@@ -18,9 +18,10 @@ public sealed record PrintTicketDto(
     PageFitMode FitMode = PageFitMode.FitToPrintableArea,
     double CustomScalePercent = 100.0,
     bool CenterOnPage = true,
-    bool AutoRotate = true,
+    bool AutoRotate = false,
     string PageRangeExpression = "",
-    PageSubsetMode PageSubset = PageSubsetMode.AllPages);
+    PageSubsetMode PageSubset = PageSubsetMode.AllPages,
+    bool TrimTrailingBlankArea = true);
 
 public sealed record CapturedJobMetadataDto(
     Guid JobId,

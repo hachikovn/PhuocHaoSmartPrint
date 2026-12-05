@@ -29,7 +29,8 @@ public sealed class PrintDialogViewModel : ObservableObject
     private int _fitModeIndex; // 0=FitToPrintable, 1=ActualSize, 2=ShrinkOversize, 3=CustomScale
     private double _customScalePercent = 100.0;
     private bool _centerOnPage = true;
-    private bool _autoRotate = true;
+    private bool _autoRotate;
+    private bool _trimTrailingBlankArea = true;
 
     private bool _useAllPages = true;
     private string _customPageRange = "";
@@ -98,7 +99,10 @@ public sealed class PrintDialogViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _selectedPaper, value))
+            {
+                AutoAlignOrientationToPaper(value);
                 _ = RenderPreviewAsync();
+            }
         }
     }
 
@@ -173,6 +177,19 @@ public sealed class PrintDialogViewModel : ObservableObject
     {
         get => _autoRotate;
         set { if (SetProperty(ref _autoRotate, value)) _ = RenderPreviewAsync(); }
+    }
+
+    public bool TrimTrailingBlankArea
+    {
+        get => _trimTrailingBlankArea;
+        set
+        {
+            if (SetProperty(ref _trimTrailingBlankArea, value))
+            {
+                AutoAlignOrientationToPaper(SelectedPaper);
+                _ = RenderPreviewAsync();
+            }
+        }
     }
 
     public bool UseAllPages
@@ -278,8 +295,25 @@ public sealed class PrintDialogViewModel : ObservableObject
             var last = _engine.GetSavedTicketForPrinter(settings, SelectedPrinter.Id);
             if (last is not null)
             {
+                _trimTrailingBlankArea = last.TrimTrailingBlankArea;
+                OnPropertyChanged(nameof(TrimTrailingBlankArea));
+                _autoRotate = last.AutoRotate;
+                OnPropertyChanged(nameof(AutoRotate));
+                _centerOnPage = last.CenterOnPage;
+                OnPropertyChanged(nameof(CenterOnPage));
+                _fitModeIndex = (int)last.FitMode;
+                OnPropertyChanged(nameof(FitModeIndex));
+                OnPropertyChanged(nameof(IsCustomScaleSelected));
+                _customScalePercent = last.CustomScalePercent;
+                OnPropertyChanged(nameof(CustomScalePercent));
+
                 var matchingPaper = PaperSizes.FirstOrDefault(x => x.PaperId == last.PaperId);
-                if (matchingPaper is not null) SelectedPaper = matchingPaper;
+                if (matchingPaper is not null)
+                {
+                    _selectedPaper = matchingPaper;
+                    OnPropertyChanged(nameof(SelectedPaper));
+                    AutoAlignOrientationToPaper(matchingPaper);
+                }
                 ColorIndex = SupportsColor && last.ColorMode == ColorOutputMode.Color ? 1 : 0;
                 DuplexIndex = SupportsDuplex ? last.Duplex switch
                 {
@@ -348,24 +382,63 @@ public sealed class PrintDialogViewModel : ObservableObject
         return $"{cleanName} ({wMm:0.#} × {hMm:0.#} mm)";
     }
 
+    private void AutoAlignOrientationToPaper(PaperSizeOptionDto? paper)
+    {
+        if (paper is null || !File.Exists(_captured.LocalPdfPath))
+            return;
+
+        try
+        {
+            var (effW, effH, _) = PdfDocumentService.ResolveEffectivePageSizeMm(
+                _captured.LocalPdfPath,
+                0,
+                paper.WidthMm,
+                paper.HeightMm,
+                _trimTrailingBlankArea);
+
+            bool srcWide = effW > effH * 1.02;
+            bool paperNativeWide = paper.WidthMm > paper.HeightMm * 1.02;
+
+            // Match DEVMODE orientation to whether source aspect matches the paper's native Portrait feed aspect!
+            // e.g. LQ-310 Half-A4 (210 x 148.5 mm) has paperNativeWide=true in DMORIENT_PORTRAIT (1),
+            // so a 210x148.5 invoice stays IsPortrait=true (DMORIENT_PORTRAIT) instead of flipping 90 degrees!
+            _isPortrait = (srcWide == paperNativeWide);
+            OnPropertyChanged(nameof(IsPortrait));
+            OnPropertyChanged(nameof(IsLandscape));
+        }
+        catch
+        {
+            // Keep current orientation on error
+        }
+    }
+
     public async Task RenderPreviewAsync()
     {
         if (!File.Exists(_captured.LocalPdfPath))
             return;
 
         int pageIdx = Math.Clamp(CurrentPageNumber - 1, 0, Math.Max(0, TotalPages - 1));
-        double targetWMm = SelectedPaper?.WidthMm ?? 210;
-        double targetHMm = SelectedPaper?.HeightMm ?? 297;
+        double targetNativeWMm = SelectedPaper?.WidthMm ?? 210;
+        double targetNativeHMm = SelectedPaper?.HeightMm ?? 297;
         var outOrientation = IsPortrait ? PageOrientationMode.Portrait : PageOrientationMode.Landscape;
+        double targetOrientedW = outOrientation == PageOrientationMode.Landscape ? targetNativeHMm : targetNativeWMm;
+        double targetOrientedH = outOrientation == PageOrientationMode.Landscape ? targetNativeWMm : targetNativeHMm;
         var fitMode = (PageFitMode)FitModeIndex;
         var hwMargins = SelectedPrinter?.Capabilities.DefaultPrintableArea;
 
-        var (srcWMm, srcHMm) = PdfDocumentService.GetPageSizeMm(_captured.LocalPdfPath, pageIdx);
+        var (srcWMm, srcHMm, cropTopMm) = await Task.Run(() =>
+            PdfDocumentService.ResolveEffectivePageSizeMm(
+                _captured.LocalPdfPath,
+                pageIdx,
+                targetOrientedW,
+                targetOrientedH,
+                TrimTrailingBlankArea));
+
         var placement = PageLayoutCalculator.ComputePlacement(
             srcWMm,
             srcHMm,
-            targetWMm,
-            targetHMm,
+            targetNativeWMm,
+            targetNativeHMm,
             hwMargins,
             outOrientation,
             fitMode,
@@ -375,33 +448,69 @@ public sealed class PrintDialogViewModel : ObservableObject
 
         HasClippingWarning = placement.HasClippingRisk;
         ClippingWarningText = placement.ClippingWarningVi;
-        DimensionsSummaryText = $"Nguồn: {srcWMm:0.#}×{srcHMm:0.#} mm  →  Giấy đích: {placement.PaperWidthMm:0.#}×{placement.PaperHeightMm:0.#} mm ({placement.EffectiveScaleRatio * 100:0}%)";
+        string cropNote = cropTopMm.HasValue ? " [Đã tự cắt khoảng trắng cuối trang]" : "";
+        DimensionsSummaryText = $"Nội dung: {srcWMm:0.#}×{srcHMm:0.#} mm{cropNote}  →  Giấy đích: {placement.PaperWidthMm:0.#}×{placement.PaperHeightMm:0.#} mm ({placement.EffectiveScaleRatio * 100:0}%)";
 
         UpdatePreviewDimensions(placement.PaperWidthMm, placement.PaperHeightMm);
 
-        // Render page bitmap off UI thread for buttery-smooth responsiveness
-        var bmp = await Task.Run(() =>
+        // Render true WYSIWYG sheet bitmap off UI thread (exact position, scale, and margins on physical paper!)
+        var (sheetPixels, sheetW, sheetH, sheetStride) = await Task.Run(() =>
         {
-            int pxW = Math.Clamp((int)Math.Round(placement.PaperWidthMm * 3.6), 320, 1400);
-            int pxH = Math.Clamp((int)Math.Round(placement.PaperHeightMm * 3.6), 320, 1400);
-            return PdfDocumentService.RenderPageBgra(
+            double pxPerMm = Math.Clamp(900.0 / Math.Max(placement.PaperWidthMm, placement.PaperHeightMm), 2.2, 5.0);
+            int paperPxW = Math.Clamp((int)Math.Round(placement.PaperWidthMm * pxPerMm), 240, 1400);
+            int paperPxH = Math.Clamp((int)Math.Round(placement.PaperHeightMm * pxPerMm), 180, 1400);
+
+            int destPxW = Math.Clamp((int)Math.Round(placement.DestWidthMm * pxPerMm), 32, 2400);
+            int destPxH = Math.Clamp((int)Math.Round(placement.DestHeightMm * pxPerMm), 32, 2400);
+            int destLeftPx = (int)Math.Round(placement.DestLeftMm * pxPerMm);
+            int destTopPx = (int)Math.Round(placement.DestTopMm * pxPerMm);
+
+            var rendered = PdfDocumentService.RenderPageBgra(
                 _captured.LocalPdfPath,
                 pageIdx,
-                pxW,
-                pxH,
+                destPxW,
+                destPxH,
                 rotate90Degrees: placement.RotateSource90Degrees,
-                forPrinting: false);
+                forPrinting: false,
+                cropTopHeightMm: cropTopMm);
+
+            int stride = paperPxW * 4;
+            byte[] sheet = new byte[stride * paperPxH];
+            Array.Fill(sheet, (byte)255); // Pure white physical paper sheet
+
+            int copyStartY = Math.Max(0, destTopPx);
+            int copyEndY = Math.Min(paperPxH, destTopPx + rendered.HeightPx);
+            int copyStartX = Math.Max(0, destLeftPx);
+            int copyEndX = Math.Min(paperPxW, destLeftPx + rendered.WidthPx);
+            int rowByteCount = Math.Max(0, (copyEndX - copyStartX) * 4);
+
+            if (rowByteCount > 0)
+            {
+                for (int sy = copyStartY; sy < copyEndY; sy++)
+                {
+                    int srcY = sy - destTopPx;
+                    int srcX = copyStartX - destLeftPx;
+                    Buffer.BlockCopy(
+                        rendered.BgraPixels,
+                        (srcY * rendered.StrideBytes) + (srcX * 4),
+                        sheet,
+                        (sy * stride) + (copyStartX * 4),
+                        rowByteCount);
+                }
+            }
+
+            return (sheet, paperPxW, paperPxH, stride);
         });
 
         var bitmapSource = BitmapSource.Create(
-            bmp.WidthPx,
-            bmp.HeightPx,
+            sheetW,
+            sheetH,
             96,
             96,
             PixelFormats.Bgra32,
             null,
-            bmp.BgraPixels,
-            bmp.StrideBytes);
+            sheetPixels,
+            sheetStride);
         bitmapSource.Freeze();
         PreviewImage = bitmapSource;
     }
@@ -460,7 +569,8 @@ public sealed class PrintDialogViewModel : ObservableObject
             CenterOnPage,
             AutoRotate,
             rangeExpr,
-            subset);
+            subset,
+            TrimTrailingBlankArea);
 
         var (ok, msg) = await _engine.ConfirmAndEnqueueJobAsync(_captured.JobId, ticket);
         if (!ok)
