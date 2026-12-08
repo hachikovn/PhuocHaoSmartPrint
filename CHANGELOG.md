@@ -1,5 +1,16 @@
 # LỊCH SỬ THAY ĐỔI (CHANGELOG)
 
+## [1.1.6] — 2026-12-09
+
+### Cấu hình Thông minh Tự Ghi nhớ Tài liệu & Chuyển Mặc định Chất lượng/Màu sang Chế độ Bình thường
+- **Cấu hình Thông minh theo Tài liệu (`SmartPrintMemoryService`)**:
+  - Tự động ghi nhớ máy in đích, khổ giấy, hướng giấy, khay giấy, chất lượng DPI, chế độ màu, in 2 mặt và tùy chọn cắt khoảng trắng của từng tài liệu đã in (tối đa 300 mẫu gần nhất).
+  - Nhận diện thông minh 3 tầng khi mở hộp thoại `Ctrl + P`: **(1)** Khớp mã băm nội dung `SHA-256`, **(2)** Khớp chính xác tên tệp, **(3)** Khớp theo mẫu chứng từ đánh số tự động (ví dụ in `Phieu_Giao_Hang_00125.xlsx` hôm trước -> hôm sau in `Phieu_Giao_Hang_00126.xlsx` tự chọn sẵn ngay máy `EPSON LQ-310` và khổ `210 × 148.5 mm`), đồng thời chống khớp nhầm với tên chung (`Document1`, `Untitled`).
+  - Hỗ trợ bật/tắt hoặc xóa lịch sử bộ nhớ thông minh trong tab *Cài đặt & Máy in ảo* của Client.
+- **Đổi mặc định Chất lượng in & Chế độ màu từ *Tiết kiệm* sang *Bình thường (Tiêu chuẩn)* (`Win32GdiPrintEngine` & `PrintDialogViewModel`)**:
+  - Sắp xếp và chọn mặc định độ phân giải **Bình thường (`300–600 DPI`)** lên đầu danh sách (ví dụ `600×600 DPI` trên Laser, `360×360 DPI` trên in phun Epson, `360×180 DPI` trên LQ-310); các mức *Tiết kiệm / Nháp (`< 300 DPI`)* được chuyển xuống cuối để người dùng chỉ chọn khi thật sự cần.
+  - Trên máy in hỗ trợ in màu, mặc định chọn sẵn **Màu tiêu chuẩn (Bình thường)** thay vì *Đen trắng tiết kiệm*, đồng thời mở trần kết xuất gốc lên `600 DPI` sắc nét.
+
 ## [1.1.5] — 2026-12-05
 
 ### Hỗ trợ Chuẩn Khổ giấy Tùy chỉnh Hóa đơn `1/2 A4` (`210 × 148.5 mm`) cho Máy in Kim `EPSON LQ-310`

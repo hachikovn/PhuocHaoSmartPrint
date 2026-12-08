@@ -87,10 +87,17 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
             {
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE Settings ADD COLUMN PairedServerHostName TEXT;", ct);
             }
-            catch
+            catch { }
+            try
             {
-                // Column already exists on fresh DBs
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE Settings ADD COLUMN EnableSmartDocumentMemory INTEGER NOT NULL DEFAULT 1;", ct);
             }
+            catch { }
+            try
+            {
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE Settings ADD COLUMN DocumentSmartProfilesJson TEXT NOT NULL DEFAULT '[]';", ct);
+            }
+            catch { }
 
             var settings = await db.Settings.FirstOrDefaultAsync(ct);
             if (settings is null)
@@ -193,22 +200,52 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
         db.LocalJobs.Add(entity);
         await db.SaveChangesAsync();
 
-        // Optional Fast Print mode if user explicitly enabled it and has a saved preferred printer
-        if (settings.EnableFastPrintMode && !string.IsNullOrWhiteSpace(settings.PreferredPrinterId))
+        // Optional Fast Print mode if user explicitly enabled it and has a saved preferred printer (or smart remembered document printer!)
+        if (settings.EnableFastPrintMode)
         {
             var printersRes = await FetchAvailablePrintersAsync();
-            var pref = printersRes.Printers.FirstOrDefault(p => p.Id == settings.PreferredPrinterId);
-            if (pref is not null && !printersRes.IsFromOfflineCache)
+            if (!printersRes.IsFromOfflineCache && printersRes.Printers.Count > 0)
             {
-                var savedTicket = LoadLastTicketForPrinter(settings, pref.Id)
-                                  ?? new PrintTicketDto(pref.Id, pref.FriendlyName, Orientation: captured.SourceOrientation);
-                await ConfirmAndEnqueueJobAsync(captured.JobId, savedTicket with
+                var smartMatch = settings.EnableSmartDocumentMemory
+                    ? SmartPrintMemoryService.FindBestMatch(
+                        settings.DocumentSmartProfilesJson,
+                        captured.DocumentName,
+                        captured.Sha256Checksum,
+                        captured.SourceWidthMm,
+                        captured.SourceHeightMm)
+                    : null;
+
+                var targetPrinter = (smartMatch is not null
+                                        ? (printersRes.Printers.FirstOrDefault(p => p.Id == smartMatch.Profile.Ticket.TargetPrinterId)
+                                           ?? printersRes.Printers.FirstOrDefault(p => string.Equals(p.FriendlyName, smartMatch.Profile.Ticket.TargetPrinterName, StringComparison.OrdinalIgnoreCase)))
+                                        : null)
+                                    ?? (!string.IsNullOrWhiteSpace(settings.PreferredPrinterId)
+                                        ? printersRes.Printers.FirstOrDefault(p => p.Id == settings.PreferredPrinterId)
+                                        : null);
+
+                if (targetPrinter is not null)
                 {
-                    TargetPrinterId = pref.Id,
-                    TargetPrinterName = pref.FriendlyName
-                });
-                RaiseToast("In nhanh Phước Hào", $"Đang gửi tài liệu '{captured.DocumentName}' đến '{pref.FriendlyName}'...", DiagnosticSeverity.Info);
-                return;
+                    var normalRes = SmartPrintMemoryService.SelectNormalDefaultResolution(targetPrinter.Capabilities.Resolutions);
+                    var defaultTicket = new PrintTicketDto(
+                        targetPrinter.Id,
+                        targetPrinter.FriendlyName,
+                        Orientation: captured.SourceOrientation,
+                        ColorMode: targetPrinter.Capabilities.SupportsColor ? ColorOutputMode.Color : ColorOutputMode.Monochrome,
+                        DpiX: normalRes?.DpiX ?? 600,
+                        DpiY: normalRes?.DpiY ?? 600);
+
+                    var chosenTicket = smartMatch?.Profile.Ticket
+                                       ?? LoadLastTicketForPrinter(settings, targetPrinter.Id)
+                                       ?? defaultTicket;
+
+                    await ConfirmAndEnqueueJobAsync(captured.JobId, chosenTicket with
+                    {
+                        TargetPrinterId = targetPrinter.Id,
+                        TargetPrinterName = targetPrinter.FriendlyName
+                    });
+                    RaiseToast("In nhanh Thông minh", $"Đang gửi '{captured.DocumentName}' đến '{targetPrinter.FriendlyName}'...", DiagnosticSeverity.Info);
+                    return;
+                }
             }
         }
 
@@ -269,6 +306,7 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
         bool enableToast,
         bool startWithWindows,
         bool enableFastPrint,
+        bool enableSmartDocumentMemory = true,
         CancellationToken ct = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
@@ -282,11 +320,23 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
         s.EnableToastNotifications = enableToast;
         s.StartWithWindows = startWithWindows;
         s.EnableFastPrintMode = enableFastPrint;
+        s.EnableSmartDocumentMemory = enableSmartDocumentMemory;
         s.UpdatedAtUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
 
         ApplyWindowsStartupShortcut(startWithWindows);
         await RebuildApiClientIfPairedAsync(ct);
+    }
+
+    public async Task<int> ClearSmartDocumentMemoryAsync(CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var s = await db.Settings.FirstAsync(ct);
+        int count = SmartPrintMemoryService.CountSavedProfiles(s.DocumentSmartProfilesJson);
+        s.DocumentSmartProfilesJson = "[]";
+        s.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return count;
     }
 
     public async Task<PairClientResponse> PairWithServerAsync(
@@ -652,9 +702,19 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
         job.ErrorMessageVi = null;
         job.UpdatedAtUtc = DateTimeOffset.UtcNow;
 
-        // Remember last ticket per printer in Client settings (Section 10.4)
+        // Remember last ticket per printer AND smart per-document profile in Client settings
         var settings = await db.Settings.FirstAsync(ct);
         SaveLastTicketForPrinter(settings, confirmedTicket.TargetPrinterId, confirmedTicket);
+        if (settings.EnableSmartDocumentMemory)
+        {
+            settings.DocumentSmartProfilesJson = SmartPrintMemoryService.UpsertProfile(
+                settings.DocumentSmartProfilesJson,
+                job.DocumentName,
+                job.Sha256Checksum,
+                job.SourceWidthMm,
+                job.SourceHeightMm,
+                confirmedTicket);
+        }
         await db.SaveChangesAsync(ct);
 
         _uploadSignal.Release();

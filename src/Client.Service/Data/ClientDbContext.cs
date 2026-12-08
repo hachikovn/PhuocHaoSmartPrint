@@ -20,7 +20,9 @@ public sealed class ClientSettingsEntity
     public bool EnableToastNotifications { get; set; } = true;
     public bool StartWithWindows { get; set; } = true;
     public bool EnableFastPrintMode { get; set; } // Default false per Section 10.4
+    public bool EnableSmartDocumentMemory { get; set; } = true;
     public string PerPrinterLastTicketsJson { get; set; } = "{}";
+    public string DocumentSmartProfilesJson { get; set; } = "[]";
     public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }
 

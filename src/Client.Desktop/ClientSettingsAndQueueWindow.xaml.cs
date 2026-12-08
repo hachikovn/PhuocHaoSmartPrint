@@ -4,6 +4,7 @@ using Client.Service;
 using Client.Service.Data;
 using Client.VirtualPrinter;
 using Shared.Contracts;
+using Shared.Core;
 using Shared.Networking;
 
 namespace Client.Desktop;
@@ -74,7 +75,11 @@ public partial class ClientSettingsAndQueueWindow : Window
         ChkStartWithWindows.IsChecked = s.StartWithWindows;
         ChkAutoDiscover.IsChecked = s.AutoDiscoverLan;
         ChkEnableToast.IsChecked = s.EnableToastNotifications;
+        ChkSmartDocumentMemory.IsChecked = s.EnableSmartDocumentMemory;
         ChkFastPrint.IsChecked = s.EnableFastPrintMode;
+
+        int savedProfiles = SmartPrintMemoryService.CountSavedProfiles(s.DocumentSmartProfilesJson);
+        BtnClearSmartMemory.Content = $"Xóa lịch sử ghi nhớ tài liệu ({savedProfiles} mẫu)";
 
         var printers = await _engine.FetchAvailablePrintersAsync();
         PreferredPrinterCombo.ItemsSource = printers.Printers;
@@ -258,13 +263,29 @@ public partial class ClientSettingsAndQueueWindow : Window
                 pref,
                 ChkEnableToast.IsChecked == true,
                 ChkStartWithWindows.IsChecked == true,
-                ChkFastPrint.IsChecked == true);
+                ChkFastPrint.IsChecked == true,
+                ChkSmartDocumentMemory.IsChecked == true);
             MessageBox.Show("Đã lưu cấu hình Phước Hào Print Client.", "Thành công", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
             MessageBox.Show($"Không thể lưu cấu hình: {ex.Message}", "Lỗi", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private async void OnClearSmartMemoryClicked(object sender, RoutedEventArgs e)
+    {
+        var confirm = MessageBox.Show(
+            "Xóa toàn bộ danh sách ghi nhớ máy in & thông số theo từng tài liệu đã in trước đó?",
+            "Xóa bộ nhớ cấu hình thông minh",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes)
+            return;
+
+        int removed = await _engine.ClearSmartDocumentMemoryAsync();
+        await LoadAllStateAsync();
+        MessageBox.Show($"Đã xóa {removed} mẫu cấu hình tài liệu đã ghi nhớ.", "Hoàn tất", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private async void OnRepairVirtualPrinterClicked(object sender, RoutedEventArgs e)

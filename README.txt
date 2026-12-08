@@ -36,6 +36,11 @@ B. Trên Máy tính nhân viên (Client):
         của máy in kim và để chế độ "Chuẩn (Dọc)" + tích "Tự cắt khoảng trắng cuối
         trang (Hóa đơn 1/2 A4 / Máy in kim)". Hệ thống tự động bỏ nửa trắng thừa
         cuối trang A4, in đúng 100% chiều rộng 210 mm và dừng đúng vạch xé 148.5 mm.
+      - Cấu hình thông minh (Smart Document Memory): Từ lần in thứ 2 trở đi của
+        cùng tệp (hoặc cùng mẫu phiếu đánh số như Phieu_Giao_Hang_001, _002...),
+        phần mềm TỰ ĐỘNG chọn sẵn đúng máy in, khổ giấy, khay giấy và cấu hình đã
+        dùng trước đó! Chất lượng in & chế độ màu mặc định luôn đặt ở mức "Bình
+        thường (Tiêu chuẩn)" — khi cần in tiết kiệm người dùng mới tự chọn.
    4) Xóa / Clear hàng chờ lệnh in đang treo:
       - Phía Client: Mở tab "Hàng đợi của tôi" -> bấm "Clear hàng chờ của tôi"
         (hoặc chuột phải biểu tượng dưới khay hệ thống -> "Clear hàng chờ in của tôi...").

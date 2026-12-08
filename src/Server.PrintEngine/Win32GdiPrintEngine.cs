@@ -362,7 +362,7 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     int dy = Marshal.ReadInt32(pRes, i * 8 + 4);
                     if (dx >= 72 && dy >= 72 && seen.Add((dx, dy)))
                     {
-                        string quality = dx >= 600 ? "Cao" : dx >= 300 ? "Tiêu chuẩn" : "Nháp";
+                        string quality = ClassifyQualityTierLabelVi(dx, dy);
                         list.Add(new PrintResolutionOptionDto(dx, dy, $"{quality} ({dx} × {dy} DPI)"));
                     }
                 }
@@ -375,11 +375,38 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
 
         if (list.Count == 0)
         {
-            list.Add(new PrintResolutionOptionDto(300, 300, "Tiêu chuẩn (300 × 300 DPI)"));
-            list.Add(new PrintResolutionOptionDto(600, 600, "Cao (600 × 600 DPI)"));
+            list.Add(new PrintResolutionOptionDto(600, 600, "Bình thường (600 × 600 DPI)"));
+            list.Add(new PrintResolutionOptionDto(300, 300, "Bình thường (300 × 300 DPI)"));
         }
 
-        return list.OrderBy(r => r.DpiX).ToList();
+        // Order so Normal/Standard ("Bình thường", 300..600 DPI) comes FIRST as default,
+        // High quality (>600 DPI) comes second, and Economy/Draft ("Tiết kiệm / Nháp", <300 DPI) comes LAST (user opts in manually).
+        return list
+            .OrderBy(r => GetResolutionSortPriority(r.DpiX, r.DpiY))
+            .ThenByDescending(r => r.DpiX <= 600 ? r.DpiY : -r.DpiX)
+            .ThenByDescending(r => r.DpiX <= 600 ? r.DpiX : -r.DpiY)
+            .ToList();
+    }
+
+    private static string ClassifyQualityTierLabelVi(int dpiX, int dpiY)
+    {
+        if (dpiX < 300 || dpiY < 180)
+            return "Tiết kiệm / Nháp";
+        if (dpiX > 600 || dpiY > 600)
+            return "Chất lượng cao";
+        return "Bình thường";
+    }
+
+    private static int GetResolutionSortPriority(int dpiX, int dpiY)
+    {
+        // 0 = Normal standard (300..600 DPI with Y >= 180, e.g. 600x600 Laser, 360x360 Inkjet, 360x180 LQ-310, 300x300)
+        if (dpiX is >= 300 and <= 600 && dpiY is >= 180 and <= 600)
+            return 0;
+        // 1 = High quality (> 600 DPI, e.g. 720x720, 1200x1200)
+        if (dpiX > 600 || dpiY > 600)
+            return 1;
+        // 2 = Economy / Draft (< 300 DPI or Y < 180, e.g. 120x72, 180x180, 150x150) — only chosen when user explicitly selects it!
+        return 2;
     }
 
     private static PrintableAreaMmDto ReadPrintableAreaFromDc(IntPtr hdc)
@@ -682,12 +709,11 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     int destW = Math.Max(1, (int)Math.Round(placement.DestWidthMm * hwDpiX / 25.4));
                     int destH = Math.Max(1, (int)Math.Round(placement.DestHeightMm * hwDpiY / 25.4));
 
-                    // Support up to 360 DPI natively so 24-pin dot-matrix printers (Epson LQ-310: 360x180 or 360x360 DPI)
-                    // render at exact 1:1 pin resolution with zero fractional resampling blur!
-                    int renderDpiX = Math.Min(dpiX, 360);
-                    int renderDpiY = Math.Min(dpiY, 360);
-                    int bmpW = Math.Clamp((int)Math.Round(placement.DestWidthMm * renderDpiX / 25.4), 64, 5200);
-                    int bmpH = Math.Clamp((int)Math.Round(placement.DestHeightMm * renderDpiY / 25.4), 64, 5200);
+                    // Support up to 600 DPI natively for crisp Normal/Standard laser, inkjet, and 24-pin dot-matrix output
+                    int renderDpiX = Math.Min(dpiX, 600);
+                    int renderDpiY = Math.Min(dpiY, 600);
+                    int bmpW = Math.Clamp((int)Math.Round(placement.DestWidthMm * renderDpiX / 25.4), 64, 7020);
+                    int bmpH = Math.Clamp((int)Math.Round(placement.DestHeightMm * renderDpiY / 25.4), 64, 7020);
 
                     var rendered = PdfDocumentService.RenderPageBgra(
                         pdfFilePath,

@@ -236,4 +236,74 @@ public class CoreAndSecurityUnitTests
         Assert.InRange(placement.DestHeightMm, 138.0, 141.0);
         Assert.True(placement.DestTopMm >= 0);
     }
+
+    [Fact]
+    public void SmartPrintMemory_RemembersDeviceAndTicket_AcrossExactAndNumberedTemplates_And_SelectsNormalQuality()
+    {
+        // 1. Verify Normal Standard Resolution selection skips Economy/Draft (<300 DPI)
+        var epsonResolutions = new[]
+        {
+            new PrintResolutionOptionDto(120, 72, "Tiết kiệm / Nháp (120 × 72 DPI)"),
+            new PrintResolutionOptionDto(180, 180, "Tiết kiệm / Nháp (180 × 180 DPI)"),
+            new PrintResolutionOptionDto(360, 180, "Bình thường (360 × 180 DPI)"),
+            new PrintResolutionOptionDto(720, 720, "Chất lượng cao (720 × 720 DPI)")
+        };
+
+        var normalPicked = SmartPrintMemoryService.SelectNormalDefaultResolution(epsonResolutions);
+        Assert.NotNull(normalPicked);
+        Assert.Equal(360, normalPicked!.DpiX);
+        Assert.Equal(180, normalPicked.DpiY);
+
+        // 2. Save profile for a warehouse delivery slip on Epson LQ-310 (210 x 148.5 mm)
+        var lqTicket = new PrintTicketDto(
+            TargetPrinterId: "prt_epson_lq310",
+            TargetPrinterName: "EPSON LQ-310",
+            PaperId: 132,
+            PaperName: "HoaDon_HalfA4 (210 x 148.5 mm)",
+            OutputWidthMm: 210.0,
+            OutputHeightMm: 148.5,
+            Orientation: PageOrientationMode.Portrait,
+            Copies: 3, // Should be sanitized back to 1 in memory!
+            ColorMode: ColorOutputMode.Monochrome,
+            DpiX: 360,
+            DpiY: 180,
+            TrimTrailingBlankArea: true);
+
+        string json = SmartPrintMemoryService.UpsertProfile(
+            "[]",
+            "Microsoft Excel - Phieu_Giao_Hang_20261209_00125.xlsx",
+            "sha_first_doc",
+            210.0,
+            297.0,
+            lqTicket);
+
+        // 2a. Exact filename match
+        var exactMatch = SmartPrintMemoryService.FindBestMatch(
+            json,
+            "Microsoft Excel - Phieu_Giao_Hang_20261209_00125.xlsx",
+            "sha_edited_content",
+            210.0,
+            297.0);
+        Assert.NotNull(exactMatch);
+        Assert.Equal(SmartMatchKind.ExactDocumentName, exactMatch!.MatchKind);
+        Assert.Equal("prt_epson_lq310", exactMatch.Profile.Ticket.TargetPrinterId);
+        Assert.Equal(132, exactMatch.Profile.Ticket.PaperId);
+        Assert.Equal(1, exactMatch.Profile.Ticket.Copies);
+
+        // 2b. Next-day numbered delivery slip matches via Smart Template Pattern!
+        var templateMatch = SmartPrintMemoryService.FindBestMatch(
+            json,
+            "Microsoft Excel - Phieu_Giao_Hang_20261210_00126.xlsx",
+            "sha_next_day_doc",
+            210.0,
+            297.0);
+        Assert.NotNull(templateMatch);
+        Assert.Equal(SmartMatchKind.TemplatePattern, templateMatch!.MatchKind);
+        Assert.Equal("prt_epson_lq310", templateMatch.Profile.Ticket.TargetPrinterId);
+        Assert.Equal(148.5, templateMatch.Profile.Ticket.OutputHeightMm);
+
+        // 2c. Generic "Document1" / "Untitled2" must NOT false-match!
+        Assert.Equal("", SmartPrintMemoryService.BuildTemplateKey("Document1"));
+        Assert.Equal("", SmartPrintMemoryService.BuildTemplateKey("Untitled - Notepad"));
+    }
 }

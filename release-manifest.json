@@ -1,10 +1,10 @@
 {
-    "version":  "1.1.5",
-    "publishedAtUtc":  "2026-12-05T09:59:51.3198771+00:00",
-    "releaseNotesVi":  "Phiên bản v1.1.5: Hỗ trợ chuẩn khổ giấy hóa đơn 1/2 A4 (210 x 148.5 mm) trên máy in kim EPSON LQ-310 — giữ nguyên chiều nạp rộng 210mm, khóa đúng dmFormName dừng giấy đúng vạch xé 148.5mm và tự cắt khoảng trắng nửa dưới A4 không bị thu nhỏ hay xoay lệch.",
-    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.5/PhuocHao-PrintServer-Setup.exe",
-    "serverInstallerSha256":  "4f7df114e03f5821df99b8f7da05851be575943957a2d603bfb23ef8f376ea18",
-    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.5/PhuocHao-PrintClient-Setup.exe",
-    "clientInstallerSha256":  "d3e7b8b7ec39043df9dc9944a3d8e4d5ebf6bf51f9f73f7e9012b0d360f2e788",
-    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.5"
+    "version":  "1.1.6",
+    "publishedAtUtc":  "2026-12-08T20:04:14.8572661+00:00",
+    "releaseNotesVi":  "Phiên bản v1.1.6: Bổ sung Cấu hình thông minh (tự ghi nhớ tài liệu/mẫu phiếu đã in trước đó để tự động chọn sẵn máy in \u0026 thông số cho các lần sau) và chuyển mặc định chất lượng in + chế độ màu từ Tiết kiệm sang Bình thường (Tiêu chuẩn).",
+    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.6/PhuocHao-PrintServer-Setup.exe",
+    "serverInstallerSha256":  "ca43cbd30f125e3138871f1acf53caa51d9f263908afd3e799ebcfd6267e7d45",
+    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.6/PhuocHao-PrintClient-Setup.exe",
+    "clientInstallerSha256":  "4cca21684a156f783efdf87b4c9a046f7ee003a05e019b5dbf88468fbc6da5a2",
+    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.6"
 }

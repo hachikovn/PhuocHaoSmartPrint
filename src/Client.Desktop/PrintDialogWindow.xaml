@@ -65,7 +65,22 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
                     <StackPanel>
                         <TextBlock Text="Thiết lập lệnh in" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
-                        <TextBlock Text="Chỉ mở các tùy chọn mà máy in vật lý đích thực sự hỗ trợ" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,1,0,10" />
+                        <TextBlock Text="Chỉ mở các tùy chọn mà máy in vật lý đích thực sự hỗ trợ" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,1,0,8" />
+
+                        <!-- Smart Document Memory Auto-Selection Hint -->
+                        <Border Background="#EFF6FF"
+                                BorderBrush="#93C5FD"
+                                BorderThickness="1"
+                                CornerRadius="7"
+                                Padding="9,6"
+                                Margin="0,0,0,10"
+                                Visibility="{Binding HasSmartMemoryMatch, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding SmartMemoryHintText}"
+                                       FontSize="11.4"
+                                       FontWeight="Medium"
+                                       Foreground="#1E3A8A"
+                                       TextWrapping="Wrap" />
+                        </Border>
 
                         <!-- Target Printer -->
                         <TextBlock Text="Máy in đích" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />
@@ -110,11 +125,11 @@
                             <ComboBoxItem Content="In hai mặt — Lật cạnh ngắn (Lịch / Ngang)" />
                         </ComboBox>
 
-                        <!-- Color Mode (Disabled automatically if monochrome printer!) -->
+                        <!-- Color Mode (Defaults to Normal Standard Color when supported; user chooses Monochrome manually) -->
                         <TextBlock Text="Chế độ màu" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />
                         <ComboBox SelectedIndex="{Binding ColorIndex}" IsEnabled="{Binding SupportsColor}" Margin="0,0,0,10">
-                            <ComboBoxItem Content="Đen trắng (Tiết kiệm mực)" />
-                            <ComboBoxItem Content="In màu đầy đủ" />
+                            <ComboBoxItem Content="Đen trắng (Khi cần in tiết kiệm)" />
+                            <ComboBoxItem Content="Màu tiêu chuẩn (Bình thường)" />
                         </ComboBox>
 
                         <!-- Tray & Quality -->

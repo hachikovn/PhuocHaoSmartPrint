@@ -122,12 +122,16 @@
                         <CheckBox x:Name="ChkStartWithWindows" Content="Tự động khởi động cùng Windows khi đăng nhập (ẩn dưới khay hệ thống)" Margin="0,4" />
                         <CheckBox x:Name="ChkAutoDiscover" Content="Tự động tìm lại Máy chủ qua LAN khi máy chủ hoặc máy khách đổi địa chỉ IP động" Margin="0,4" />
                         <CheckBox x:Name="ChkEnableToast" Content="Hiển thị thông báo Windows Toast khi in xong, gặp lỗi hoặc có bản cập nhật mới" Margin="0,4" />
-                        <CheckBox x:Name="ChkFastPrint" Content="Chế độ In nhanh (Gửi thẳng đến máy in ưa thích bằng cấu hình gần nhất, không mở hộp thoại)" Margin="0,4,0,12" />
+                        <CheckBox x:Name="ChkSmartDocumentMemory" Content="Cấu hình thông minh: Tự ghi nhớ tài liệu đã in để chọn sẵn máy in &amp; thông số cho các lần sau" FontWeight="SemiBold" Foreground="#1E3A8A" Margin="0,4" />
+                        <CheckBox x:Name="ChkFastPrint" Content="Chế độ In nhanh (Gửi thẳng đến máy in đã ghi nhớ / ưa thích, không mở hộp thoại)" Margin="0,4,0,12" />
 
-                        <TextBlock Text="Máy in vật lý ưa thích:" FontWeight="SemiBold" Margin="0,0,0,4" />
+                        <TextBlock Text="Máy in vật lý mặc định (khi in tài liệu mới lần đầu):" FontWeight="SemiBold" Margin="0,0,0,4" />
                         <ComboBox x:Name="PreferredPrinterCombo" DisplayMemberPath="FriendlyName" Margin="0,0,0,14" />
 
-                        <Button Style="{StaticResource PrimaryButtonStyle}" Content="Lưu cài đặt Client" Click="OnSaveClientSettingsClicked" HorizontalAlignment="Left" Margin="0,0,0,18" />
+                        <WrapPanel Margin="0,0,0,18">
+                            <Button Style="{StaticResource PrimaryButtonStyle}" Content="Lưu cài đặt Client" Click="OnSaveClientSettingsClicked" Margin="0,0,10,4" />
+                            <Button x:Name="BtnClearSmartMemory" Style="{StaticResource SecondaryButtonStyle}" Content="Xóa lịch sử ghi nhớ cấu hình tài liệu" Click="OnClearSmartMemoryClicked" Margin="0,0,0,4" />
+                        </WrapPanel>
 
                         <Separator Margin="0,0,0,14" />
                         <TextBlock Text="Công cụ Kiểm tra &amp; Tự sửa lỗi Máy in ảo Windows" FontSize="14.5" FontWeight="Bold" Margin="0,0,0,8" />

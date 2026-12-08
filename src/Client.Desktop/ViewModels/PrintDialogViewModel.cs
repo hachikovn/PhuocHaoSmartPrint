@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Client.Service;
+using Client.Service.Data;
 using Shared.Contracts;
 using Shared.Core;
 using Shared.UI;
@@ -48,8 +49,12 @@ public sealed class PrintDialogViewModel : ObservableObject
     private string? _offlineWarningText;
     private bool _hasClippingWarning;
     private string? _clippingWarningText;
+    private bool _hasSmartMemoryMatch;
+    private string? _smartMemoryHintText;
     private string _dimensionsSummaryText = "";
     private string? _validationErrorText;
+    private ClientSettingsEntity? _cachedSettings;
+    private bool _suppressPreviewRender;
 
     public ObservableCollection<PrinterInfoDto> Printers { get; } = new();
     public ObservableCollection<PaperSizeOptionDto> PaperSizes { get; } = new();
@@ -68,6 +73,8 @@ public sealed class PrintDialogViewModel : ObservableObject
     public string? OfflineWarningText { get => _offlineWarningText; set => SetProperty(ref _offlineWarningText, value); }
     public bool HasClippingWarning { get => _hasClippingWarning; set => SetProperty(ref _hasClippingWarning, value); }
     public string? ClippingWarningText { get => _clippingWarningText; set => SetProperty(ref _clippingWarningText, value); }
+    public bool HasSmartMemoryMatch { get => _hasSmartMemoryMatch; set => SetProperty(ref _hasSmartMemoryMatch, value); }
+    public string? SmartMemoryHintText { get => _smartMemoryHintText; set => SetProperty(ref _smartMemoryHintText, value); }
     public string DimensionsSummaryText { get => _dimensionsSummaryText; set => SetProperty(ref _dimensionsSummaryText, value); }
     public string? ValidationErrorText { get => _validationErrorText; set => SetProperty(ref _validationErrorText, value); }
 
@@ -78,11 +85,28 @@ public sealed class PrintDialogViewModel : ObservableObject
         {
             if (SetProperty(ref _selectedPrinter, value))
             {
-                ApplySelectedPrinterCapabilities();
+                bool prevSuppress = _suppressPreviewRender;
+                _suppressPreviewRender = true;
+                try
+                {
+                    ApplySelectedPrinterCapabilities();
+                    if (!prevSuppress && _cachedSettings is not null && value is not null)
+                    {
+                        var perPrinterLast = _engine.GetSavedTicketForPrinter(_cachedSettings, value.Id);
+                        if (perPrinterLast is not null)
+                            ApplyTicketToCurrentPrinterUi(perPrinterLast, preserveExactOrientation: false, allowEconomyResolutionFromTicket: false);
+                    }
+                }
+                finally
+                {
+                    _suppressPreviewRender = prevSuppress;
+                }
+
                 OnPropertyChanged(nameof(SupportsDuplex));
                 OnPropertyChanged(nameof(SupportsColor));
                 OnPropertyChanged(nameof(PrinterStatusLabel));
-                _ = RenderPreviewAsync();
+                if (!_suppressPreviewRender)
+                    _ = RenderPreviewAsync();
             }
         }
     }
@@ -274,6 +298,7 @@ public sealed class PrintDialogViewModel : ObservableObject
     public async Task InitializeAsync()
     {
         var settings = await _engine.GetSettingsAsync();
+        _cachedSettings = settings;
         var fetch = await _engine.FetchAvailablePrintersAsync();
 
         IsConnected = !fetch.IsFromOfflineCache && _engine.IsConnectedToServer;
@@ -285,46 +310,140 @@ public sealed class PrintDialogViewModel : ObservableObject
         foreach (var p in fetch.Printers)
             Printers.Add(p);
 
-        SelectedPrinter = Printers.FirstOrDefault(p => p.Id == settings.PreferredPrinterId)
-                          ?? Printers.FirstOrDefault(p => p.IsDefault)
-                          ?? Printers.FirstOrDefault();
-
-        // Restore saved options for the selected printer if available
-        if (SelectedPrinter is not null)
+        _suppressPreviewRender = true;
+        try
         {
-            var last = _engine.GetSavedTicketForPrinter(settings, SelectedPrinter.Id);
-            if (last is not null)
-            {
-                _trimTrailingBlankArea = last.TrimTrailingBlankArea;
-                OnPropertyChanged(nameof(TrimTrailingBlankArea));
-                _autoRotate = last.AutoRotate;
-                OnPropertyChanged(nameof(AutoRotate));
-                _centerOnPage = last.CenterOnPage;
-                OnPropertyChanged(nameof(CenterOnPage));
-                _fitModeIndex = (int)last.FitMode;
-                OnPropertyChanged(nameof(FitModeIndex));
-                OnPropertyChanged(nameof(IsCustomScaleSelected));
-                _customScalePercent = last.CustomScalePercent;
-                OnPropertyChanged(nameof(CustomScalePercent));
+            SmartDocumentMatchResult? smartMatch = null;
+            PrinterInfoDto? smartPrinter = null;
 
-                var matchingPaper = PaperSizes.FirstOrDefault(x => x.PaperId == last.PaperId);
-                if (matchingPaper is not null)
+            if (settings.EnableSmartDocumentMemory)
+            {
+                smartMatch = SmartPrintMemoryService.FindBestMatch(
+                    settings.DocumentSmartProfilesJson,
+                    _captured.DocumentName,
+                    _captured.Sha256Checksum,
+                    _captured.SourceWidthMm,
+                    _captured.SourceHeightMm);
+
+                if (smartMatch is not null)
                 {
-                    _selectedPaper = matchingPaper;
-                    OnPropertyChanged(nameof(SelectedPaper));
-                    AutoAlignOrientationToPaper(matchingPaper);
+                    smartPrinter = Printers.FirstOrDefault(p => p.Id == smartMatch.Profile.Ticket.TargetPrinterId)
+                                   ?? Printers.FirstOrDefault(p => string.Equals(
+                                       p.FriendlyName,
+                                       smartMatch.Profile.Ticket.TargetPrinterName,
+                                       StringComparison.OrdinalIgnoreCase));
                 }
-                ColorIndex = SupportsColor && last.ColorMode == ColorOutputMode.Color ? 1 : 0;
-                DuplexIndex = SupportsDuplex ? last.Duplex switch
-                {
-                    DuplexMode.VerticalLongEdge => 1,
-                    DuplexMode.HorizontalShortEdge => 2,
-                    _ => 0
-                } : 0;
             }
+
+            if (smartMatch is not null && smartPrinter is not null)
+            {
+                SelectedPrinter = smartPrinter;
+                ApplyTicketToCurrentPrinterUi(
+                    smartMatch.Profile.Ticket,
+                    preserveExactOrientation: true,
+                    allowEconomyResolutionFromTicket: true);
+
+                HasSmartMemoryMatch = true;
+                SmartMemoryHintText = smartMatch.MatchKind == SmartMatchKind.TemplatePattern
+                    ? $"Cấu hình thông minh: Nhận diện mẫu tương tự '{smartMatch.Profile.LastDocumentName}' → đã tự chọn sẵn '{smartPrinter.FriendlyName}' & thông số in."
+                    : $"Cấu hình thông minh: Đã tự chọn sẵn máy in '{smartPrinter.FriendlyName}' & thông số từ lần in trước của tài liệu này.";
+            }
+            else
+            {
+                HasSmartMemoryMatch = false;
+                SmartMemoryHintText = null;
+
+                SelectedPrinter = Printers.FirstOrDefault(p => p.Id == settings.PreferredPrinterId)
+                                  ?? Printers.FirstOrDefault(p => p.IsDefault)
+                                  ?? Printers.FirstOrDefault();
+
+                if (SelectedPrinter is not null)
+                {
+                    var last = _engine.GetSavedTicketForPrinter(settings, SelectedPrinter.Id);
+                    if (last is not null)
+                    {
+                        ApplyTicketToCurrentPrinterUi(last, preserveExactOrientation: false, allowEconomyResolutionFromTicket: false);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _suppressPreviewRender = false;
         }
 
         await RenderPreviewAsync();
+    }
+
+    private void ApplyTicketToCurrentPrinterUi(
+        PrintTicketDto saved,
+        bool preserveExactOrientation,
+        bool allowEconomyResolutionFromTicket)
+    {
+        _trimTrailingBlankArea = saved.TrimTrailingBlankArea;
+        OnPropertyChanged(nameof(TrimTrailingBlankArea));
+        _autoRotate = saved.AutoRotate;
+        OnPropertyChanged(nameof(AutoRotate));
+        _centerOnPage = saved.CenterOnPage;
+        OnPropertyChanged(nameof(CenterOnPage));
+        _collate = saved.Collate;
+        OnPropertyChanged(nameof(Collate));
+        _fitModeIndex = (int)saved.FitMode;
+        OnPropertyChanged(nameof(FitModeIndex));
+        OnPropertyChanged(nameof(IsCustomScaleSelected));
+        _customScalePercent = saved.CustomScalePercent;
+        OnPropertyChanged(nameof(CustomScalePercent));
+
+        var matchingPaper = PaperSizes.FirstOrDefault(x => x.PaperId == saved.PaperId)
+                            ?? PaperSizes.FirstOrDefault(x =>
+                                Math.Abs(x.WidthMm - saved.OutputWidthMm) <= 1.5 &&
+                                Math.Abs(x.HeightMm - saved.OutputHeightMm) <= 1.5);
+        if (matchingPaper is not null)
+        {
+            _selectedPaper = matchingPaper;
+            OnPropertyChanged(nameof(SelectedPaper));
+            if (preserveExactOrientation)
+            {
+                _isPortrait = saved.Orientation == PageOrientationMode.Portrait;
+                OnPropertyChanged(nameof(IsPortrait));
+                OnPropertyChanged(nameof(IsLandscape));
+            }
+            else
+            {
+                AutoAlignOrientationToPaper(matchingPaper);
+            }
+        }
+
+        var matchingBin = PaperBins.FirstOrDefault(b => b.BinId == saved.BinId);
+        if (matchingBin is not null)
+            SelectedBin = matchingBin;
+
+        // Only restore <300 DPI Economy/Draft if user explicitly saved it for this specific document
+        if (allowEconomyResolutionFromTicket || (saved.DpiX >= 300 && saved.DpiY >= 180))
+        {
+            var matchingRes = Resolutions.FirstOrDefault(r => r.DpiX == saved.DpiX && r.DpiY == saved.DpiY);
+            if (matchingRes is not null)
+                SelectedResolution = matchingRes;
+        }
+
+        if (SupportsColor)
+        {
+            // For Smart Document Memory match, honor exact saved Color/Monochrome choice; otherwise default to Normal Color!
+            ColorIndex = allowEconomyResolutionFromTicket
+                ? (saved.ColorMode == ColorOutputMode.Color ? 1 : 0)
+                : 1;
+        }
+        else
+        {
+            ColorIndex = 0;
+        }
+
+        DuplexIndex = SupportsDuplex ? saved.Duplex switch
+        {
+            DuplexMode.VerticalLongEdge => 1,
+            DuplexMode.HorizontalShortEdge => 2,
+            _ => 0
+        } : 0;
     }
 
     private void ApplySelectedPrinterCapabilities()
@@ -347,15 +466,29 @@ public sealed class PrintDialogViewModel : ObservableObject
             var cleanBin = CleanDriverString(b.Name, $"Khay {b.BinId}");
             PaperBins.Add(b with { Name = cleanBin });
         }
-        foreach (var r in SelectedPrinter.Capabilities.Resolutions)
+
+        // Normalize resolution labels and order Normal ("Bình thường", 300..600 DPI) FIRST, Economy/Draft LAST
+        var normalizedRes = SelectedPrinter.Capabilities.Resolutions
+            .Select(SmartPrintMemoryService.NormalizeResolutionLabel)
+            .OrderBy(r => (r.DpiX is >= 300 and <= 600 && r.DpiY is >= 180 and <= 600) ? 0 : (r.DpiX > 600 || r.DpiY > 600) ? 1 : 2)
+            .ThenByDescending(r => r.DpiX <= 600 ? r.DpiY : -r.DpiX)
+            .ThenByDescending(r => r.DpiX <= 600 ? r.DpiX : -r.DpiY)
+            .ToList();
+
+        foreach (var r in normalizedRes)
             Resolutions.Add(r);
 
-        SelectedPaper = PaperSizes.FirstOrDefault(p => p.IsDefault) ?? PaperSizes.FirstOrDefault();
-        SelectedBin = PaperBins.FirstOrDefault();
-        SelectedResolution = Resolutions.FirstOrDefault(r => r.DpiX == 300) ?? Resolutions.FirstOrDefault();
+        var defaultPaper = PaperSizes.FirstOrDefault(p => p.IsDefault) ?? PaperSizes.FirstOrDefault();
+        _selectedPaper = defaultPaper;
+        OnPropertyChanged(nameof(SelectedPaper));
+        AutoAlignOrientationToPaper(defaultPaper);
 
-        if (!SupportsDuplex) DuplexIndex = 0;
-        if (!SupportsColor) ColorIndex = 0;
+        SelectedBin = PaperBins.FirstOrDefault();
+        SelectedResolution = SmartPrintMemoryService.SelectNormalDefaultResolution(Resolutions);
+
+        DuplexIndex = 0;
+        // Default to Normal Standard Color when printer supports color; user chooses Monochrome manually when wanting economy!
+        ColorIndex = SupportsColor ? 1 : 0;
     }
 
     private static string CleanDriverString(string? raw, string fallback)
@@ -414,7 +547,7 @@ public sealed class PrintDialogViewModel : ObservableObject
 
     public async Task RenderPreviewAsync()
     {
-        if (!File.Exists(_captured.LocalPdfPath))
+        if (_suppressPreviewRender || !File.Exists(_captured.LocalPdfPath))
             return;
 
         int pageIdx = Math.Clamp(CurrentPageNumber - 1, 0, Math.Max(0, TotalPages - 1));
