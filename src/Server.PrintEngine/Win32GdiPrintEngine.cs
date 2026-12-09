@@ -528,6 +528,7 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
             {
                 GetPrinterW(hPrinter, 2, IntPtr.Zero, 0, out var piNeeded);
                 string portName = "";
+                string driverName = "";
                 if (piNeeded > 0)
                 {
                     var piBuf = Marshal.AllocHGlobal((int)piNeeded);
@@ -537,6 +538,7 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                         {
                             var pi = Marshal.PtrToStructure<PRINTER_INFO_2W>(piBuf);
                             portName = pi.pPortName ?? "";
+                            driverName = pi.pDriverName ?? "";
                             if (string.IsNullOrWhiteSpace(overrideOutputFilePath))
                             {
                                 var (health, statusVi) = MapPrinterHealth(pi.Status, pi.Attributes);
@@ -581,7 +583,21 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                                          && requestedCopies > 1;
                 int softwareOuterLoops = useHardwareCopies ? 1 : requestedCopies;
 
-                ApplyTicketToDevMode(pDevMode, ticket, caps, useHardwareCopies ? (short)requestedCopies : (short)1, forceExplicitDimensions: false);
+                int maxCapDpiY = caps.Resolutions.Count > 0 ? caps.Resolutions.Max(r => r.DpiY) : 600;
+                bool isDotMatrixHardware = PdfDocumentService.IsLikelyDotMatrixOrImpactPrinter(
+                    $"{systemPrinterName} {driverName}",
+                    caps.SupportsColor,
+                    maxCapDpiY);
+                bool enhanceCrispInk = ticket.EnhanceDotMatrixCrispness || (!ticket.HasExplicitFitModeChoice && isDotMatrixHardware);
+
+                ApplyTicketToDevMode(
+                    pDevMode,
+                    ticket,
+                    caps,
+                    useHardwareCopies ? (short)requestedCopies : (short)1,
+                    forceExplicitDimensions: false,
+                    isDotMatrixHardware: isDotMatrixHardware,
+                    enhanceCrispInk: enhanceCrispInk);
 
                 // Let the vendor printer driver validate and merge DEVMODEW (preserving dmDriverExtra!)
                 DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevMode, pDevMode, DM_IN_BUFFER | DM_OUT_BUFFER);
@@ -608,7 +624,14 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                 {
                     DeleteDC(hdc);
                     hdc = IntPtr.Zero;
-                    ApplyTicketToDevMode(pDevMode, ticket, caps, useHardwareCopies ? (short)requestedCopies : (short)1, forceExplicitDimensions: true);
+                    ApplyTicketToDevMode(
+                        pDevMode,
+                        ticket,
+                        caps,
+                        useHardwareCopies ? (short)requestedCopies : (short)1,
+                        forceExplicitDimensions: true,
+                        isDotMatrixHardware: isDotMatrixHardware,
+                        enhanceCrispInk: enhanceCrispInk);
                     DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevMode, pDevMode, DM_IN_BUFFER | DM_OUT_BUFFER);
                     hdc = CreateDCW("WINSPOOL", systemPrinterName, null, pDevMode);
                     if (hdc != IntPtr.Zero)
@@ -618,11 +641,11 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                 }
 
                 _logger.Information(
-                    "[PRINT-FORM] Printer='{Printer}', PaperId={PaperId}, Requested=({ReqW:0.#}x{ReqH:0.#}mm, {Orient}), ActualHdc=({DcW:0.#}x{DcH:0.#}mm, Printable={PrW:0.#}x{PrH:0.#}mm)",
-                    systemPrinterName, ticket.PaperId, expectedDcW, expectedDcH, ticket.Orientation,
+                    "[PRINT-FORM] Printer='{Printer}', PaperId={PaperId}, FitMode={FitMode}, CrispInk={CrispInk}, Requested=({ReqW:0.#}x{ReqH:0.#}mm, {Orient}), ActualHdc=({DcW:0.#}x{DcH:0.#}mm, Printable={PrW:0.#}x{PrH:0.#}mm)",
+                    systemPrinterName, ticket.PaperId, ticket.FitMode, enhanceCrispInk, expectedDcW, expectedDcH, ticket.Orientation,
                     dcArea.PhysicalWidthMm, dcArea.PhysicalHeightMm, dcArea.PrintableWidthMm, dcArea.PrintableHeightMm);
-                int dpiX = Math.Clamp(GetDeviceCaps(hdc, LOGPIXELSX), 72, 600);
-                int dpiY = Math.Clamp(GetDeviceCaps(hdc, LOGPIXELSY), 72, 600);
+                int dpiX = Math.Clamp(GetDeviceCaps(hdc, LOGPIXELSX), 72, 720);
+                int dpiY = Math.Clamp(GetDeviceCaps(hdc, LOGPIXELSY), 72, 720);
                 int dcOffX = GetDeviceCaps(hdc, PHYSICALOFFSETX);
                 int dcOffY = GetDeviceCaps(hdc, PHYSICALOFFSETY);
                 int hwDpiX = Math.Max(72, GetDeviceCaps(hdc, LOGPIXELSX));
@@ -684,12 +707,13 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     double targetOrientedW = ticket.Orientation == PageOrientationMode.Landscape ? targetNativeH : targetNativeW;
                     double targetOrientedH = ticket.Orientation == PageOrientationMode.Landscape ? targetNativeW : targetNativeH;
 
-                    var (srcWMm, srcHMm, cropTopMm) = PdfDocumentService.ResolveEffectivePageSizeMm(
+                    var (srcWMm, srcHMm, cropRegion) = PdfDocumentService.ResolveEffectivePageRegionMm(
                         pdfFilePath,
                         pageIndex,
                         targetOrientedW,
                         targetOrientedH,
-                        ticket.TrimTrailingBlankArea);
+                        ticket.TrimTrailingBlankArea,
+                        cropAllFourWhiteMargins: ticket.FitMode == PageFitMode.TightEdgeToEdge);
 
                     var placement = PageLayoutCalculator.ComputePlacement(
                         srcWMm,
@@ -709,11 +733,20 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     int destW = Math.Max(1, (int)Math.Round(placement.DestWidthMm * hwDpiX / 25.4));
                     int destH = Math.Max(1, (int)Math.Round(placement.DestHeightMm * hwDpiY / 25.4));
 
-                    // Support up to 600 DPI natively for crisp Normal/Standard laser, inkjet, and 24-pin dot-matrix output
-                    int renderDpiX = Math.Min(dpiX, 600);
-                    int renderDpiY = Math.Min(dpiY, 600);
-                    int bmpW = Math.Clamp((int)Math.Round(placement.DestWidthMm * renderDpiX / 25.4), 64, 7020);
-                    int bmpH = Math.Clamp((int)Math.Round(placement.DestHeightMm * renderDpiY / 25.4), 64, 7020);
+                    // Support up to 720 DPI natively (1:1 device pixels when within 7020px bound, proportional clamp above 7020px)
+                    int renderDpiX = Math.Min(dpiX, 720);
+                    int renderDpiY = Math.Min(dpiY, 720);
+                    double rawBmpW = placement.DestWidthMm * renderDpiX / 25.4;
+                    double rawBmpH = placement.DestHeightMm * renderDpiY / 25.4;
+                    double maxDim = Math.Max(rawBmpW, rawBmpH);
+                    if (maxDim > 7020.0)
+                    {
+                        double clampScale = 7020.0 / maxDim;
+                        rawBmpW *= clampScale;
+                        rawBmpH *= clampScale;
+                    }
+                    int bmpW = Math.Clamp((int)Math.Round(rawBmpW), 64, 7020);
+                    int bmpH = Math.Clamp((int)Math.Round(rawBmpH), 64, 7020);
 
                     var rendered = PdfDocumentService.RenderPageBgra(
                         pdfFilePath,
@@ -722,7 +755,9 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                         bmpH,
                         rotate90Degrees: placement.RotateSource90Degrees,
                         forPrinting: true,
-                        cropTopHeightMm: cropTopMm);
+                        cropRegion: cropRegion,
+                        enhanceDotMatrixCrispBlack: enhanceCrispInk,
+                        reinforceVerticalLines360Dpi: enhanceCrispInk && renderDpiX >= 240);
 
                     if (StartPage(hdc) <= 0)
                     {
@@ -823,7 +858,14 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
         }, ct);
     }
 
-    private static void ApplyTicketToDevMode(IntPtr pDevMode, PrintTicketDto ticket, PrinterCapabilitiesDto caps, short hardwareCopies, bool forceExplicitDimensions = false)
+    private static void ApplyTicketToDevMode(
+        IntPtr pDevMode,
+        PrintTicketDto ticket,
+        PrinterCapabilitiesDto caps,
+        short hardwareCopies,
+        bool forceExplicitDimensions = false,
+        bool isDotMatrixHardware = false,
+        bool enhanceCrispInk = false)
     {
         uint fields = (uint)Marshal.ReadInt32(pDevMode, Offset_dmFields);
 
@@ -926,11 +968,26 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
             fields |= DM_DEFAULTSOURCE;
         }
 
-        if (ticket.DpiX >= 72 && ticket.DpiY >= 72 &&
-            caps.Resolutions.Any(r => r.DpiX == ticket.DpiX && r.DpiY == ticket.DpiY))
+        int reqDpiX = ticket.DpiX;
+        int reqDpiY = ticket.DpiY;
+        if (enhanceCrispInk && isDotMatrixHardware && reqDpiX < 240)
         {
-            Marshal.WriteInt16(pDevMode, Offset_dmPrintQuality, (short)ticket.DpiX);
-            Marshal.WriteInt16(pDevMode, Offset_dmYResolution, (short)ticket.DpiY);
+            // Upgrade legacy Draft resolution (<240 horizontal DPI, e.g. 120x72 or 180x180) on 24-pin dot-matrix
+            // to Letter Quality (e.g. 360x180 DPI) so pins strike at full horizontal density!
+            var crispRes = SmartPrintMemoryService.SelectNormalDefaultResolution(caps.Resolutions);
+            if (crispRes is not null && crispRes.DpiX >= 240)
+            {
+                reqDpiX = crispRes.DpiX;
+                reqDpiY = crispRes.DpiY;
+            }
+        }
+
+        var matchedRes = caps.Resolutions.FirstOrDefault(r => r.DpiX == reqDpiX && r.DpiY == reqDpiY)
+                         ?? SmartPrintMemoryService.SelectNormalDefaultResolution(caps.Resolutions);
+        if (matchedRes is not null && matchedRes.DpiX >= 72 && matchedRes.DpiY >= 72)
+        {
+            Marshal.WriteInt16(pDevMode, Offset_dmPrintQuality, (short)matchedRes.DpiX);
+            Marshal.WriteInt16(pDevMode, Offset_dmYResolution, (short)matchedRes.DpiY);
             fields |= DM_PRINTQUALITY | DM_YRESOLUTION;
         }
 

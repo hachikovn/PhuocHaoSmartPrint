@@ -15,13 +15,15 @@ public sealed record PrintTicketDto(
     short BinId = 0,
     int DpiX = 600,
     int DpiY = 600,
-    PageFitMode FitMode = PageFitMode.FitToPrintableArea,
+    PageFitMode FitMode = PageFitMode.PhysicalSheetMatch,
     double CustomScalePercent = 100.0,
     bool CenterOnPage = true,
     bool AutoRotate = false,
     string PageRangeExpression = "",
     PageSubsetMode PageSubset = PageSubsetMode.AllPages,
-    bool TrimTrailingBlankArea = true);
+    bool TrimTrailingBlankArea = true,
+    bool EnhanceDotMatrixCrispness = false,
+    bool HasExplicitFitModeChoice = false);
 
 public sealed record CapturedJobMetadataDto(
     Guid JobId,

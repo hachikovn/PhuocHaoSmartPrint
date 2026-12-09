@@ -32,10 +32,19 @@ B. Trên Máy tính nhân viên (Client):
       - Nhấn Ctrl + P -> chọn máy in "Phước Hào Smart Print" -> chọn máy in đích,
         số bản, khổ giấy trên cửa sổ xem trước -> bấm "In ngay".
       - Đối với máy in kim đục lỗ liên tục (ví dụ EPSON LQ-310 dùng khổ hóa đơn
-        1/2 A4 = 210 x 148.5 mm): Chỉ cần chọn đúng tên khổ giấy 210 x 148.5 mm
-        của máy in kim và để chế độ "Chuẩn (Dọc)" + tích "Tự cắt khoảng trắng cuối
-        trang (Hóa đơn 1/2 A4 / Máy in kim)". Hệ thống tự động bỏ nửa trắng thừa
-        cuối trang A4, in đúng 100% chiều rộng 210 mm và dừng đúng vạch xé 148.5 mm.
+        1/2 A4 = 210 x 148.5 mm):
+        + Phần mềm TỰ ĐỘNG bật chế độ "In đậm sắc nét (Chống mờ cho Máy in kim
+          LQ-310 / Hóa đơn)" và khóa độ phân giải 360 x 180 DPI giúp đầu kim gõ
+          đen đặc 100%, rõ nét cả chữ nhỏ và đường kẻ bảng Excel.
+        + Chọn đúng khổ giấy 210 x 148.5 mm, để chiều "Chuẩn (Dọc)" và tích
+          "Tự cắt khoảng trắng cuối trang" để bỏ nửa trắng cuối trang A4 và dừng
+          đúng vạch xé 148.5 mm.
+      - Đối với máy in phun (ví dụ EPSON L1210, L3250...):
+        + Chế độ mặc định "Chuẩn 1:1 theo khổ giấy — Không cộng dồn lề" giữ đúng
+          100% tỷ lệ và lề gốc của Word/Excel/PDF mà không cộng thêm lề máy in.
+        + Khi muốn in ảnh, bảng biểu hoặc phiếu sát mép giấy nhất có thể: chọn
+          mục "In sát viền tối đa — Tự cắt hết lề trắng 4 cạnh" (nếu chọn kèm khổ
+          giấy Borderless/Không viền của máy in phun sẽ in tràn sát mép 0 mm).
       - Cấu hình thông minh (Smart Document Memory): Từ lần in thứ 2 trở đi của
         cùng tệp (hoặc cùng mẫu phiếu đánh số như Phieu_Giao_Hang_001, _002...),
         phần mềm TỰ ĐỘNG chọn sẵn đúng máy in, khổ giấy, khay giấy và cấu hình đã

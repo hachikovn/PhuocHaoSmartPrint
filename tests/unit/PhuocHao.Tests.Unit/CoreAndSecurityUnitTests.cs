@@ -306,4 +306,98 @@ public class CoreAndSecurityUnitTests
         Assert.Equal("", SmartPrintMemoryService.BuildTemplateKey("Document1"));
         Assert.Equal("", SmartPrintMemoryService.BuildTemplateKey("Untitled - Notepad"));
     }
+
+    [Fact]
+    public void DotMatrixCrispInkEnhancement_EliminatesHalftoneGrayDithering_And_ReinforcesHairlineStrokes()
+    {
+        Assert.True(PdfDocumentService.IsLikelyDotMatrixOrImpactPrinter("EPSON LQ-310 ESC/P2", supportsColor: false, maxDpiY: 180));
+        Assert.True(PdfDocumentService.IsLikelyDotMatrixOrImpactPrinter("Generic 24-Pin Printer", supportsColor: false, maxDpiY: 180));
+        Assert.False(PdfDocumentService.IsLikelyDotMatrixOrImpactPrinter("EPSON L1210 Series", supportsColor: true, maxDpiY: 720));
+        Assert.False(PdfDocumentService.IsLikelyDotMatrixOrImpactPrinter("Brother HL-L2360D series", supportsColor: false, maxDpiY: 600));
+
+        // 8x2 BGRA image containing an isolated 1px anti-aliased gray vertical hairline at x = 2 (RGB = 155,155,155)
+        int w = 8, h = 2, stride = w * 4;
+        byte[] bgra = new byte[stride * h];
+        Array.Fill(bgra, (byte)255);
+
+        for (int y = 0; y < h; y++)
+        {
+            int px = (y * stride) + (2 * 4);
+            bgra[px] = 155;     // B
+            bgra[px + 1] = 155; // G
+            bgra[px + 2] = 155; // R
+            bgra[px + 3] = 255; // A
+        }
+
+        PdfDocumentService.ApplyDotMatrixCrispInkEnhancement(bgra, w, h, stride, reinforceHorizontal1PxStrokes: true);
+
+        // Verify zero gray pixels remain anywhere (eliminates 100% of Unidrv checkerboard halftone dithering)
+        for (int i = 0; i < bgra.Length; i += 4)
+        {
+            Assert.True(bgra[i] == 0 || bgra[i] == 255);
+            Assert.Equal(bgra[i], bgra[i + 1]);
+            Assert.Equal(bgra[i], bgra[i + 2]);
+        }
+
+        // Verify isolated 1px gray line at x=2 was snapped to pure #000000 AND reinforced to 2px (x=2 and x=3), while x=1 and x=4 stay white
+        Assert.Equal(255, bgra[1 * 4]);
+        Assert.Equal(0, bgra[2 * 4]);
+        Assert.Equal(0, bgra[3 * 4]);
+        Assert.Equal(255, bgra[4 * 4]);
+    }
+
+    [Fact]
+    public void InkjetPhysicalSheetMatch_EliminatesDoubleMargins_And_TightEdgeToEdge_ExpandsToHardwareBoundary()
+    {
+        // Live hardware metrics of EPSON L1210 / L3250 on standard A4 (2.96mm hardware margin -> 204x291mm printable)
+        var epsonL1210A4 = new PrintableAreaMmDto(210.0, 297.0, 2.96, 2.96, 204.0, 291.0);
+
+        // 1. Default PhysicalSheetMatch on A4 (210x297) -> maps 1:1 to physical paper origin (0, 0) with ZERO double margin & ZERO shrinkage!
+        var sheetMatch = PageLayoutCalculator.ComputePlacement(
+            sourceWidthMm: 210.0,
+            sourceHeightMm: 297.0,
+            targetPaperWidthMm: 210.0,
+            targetPaperHeightMm: 297.0,
+            hardwareMargins: epsonL1210A4,
+            outputOrientation: PageOrientationMode.Portrait,
+            fitMode: PageFitMode.PhysicalSheetMatch);
+
+        Assert.Equal(1.0, sheetMatch.EffectiveScaleRatio, 3);
+        Assert.Equal(0.0, sheetMatch.DestLeftMm, 2);
+        Assert.Equal(0.0, sheetMatch.DestTopMm, 2);
+        Assert.Equal(210.0, sheetMatch.DestWidthMm, 2);
+        Assert.Equal(297.0, sheetMatch.DestHeightMm, 2);
+        Assert.False(sheetMatch.HasClippingRisk);
+
+        // 2. TightEdgeToEdge after 4-side white margin crop (e.g. cropped content 170 x 242.5 mm) expands right to 2.96mm inkjet boundary!
+        var tightStandard = PageLayoutCalculator.ComputePlacement(
+            sourceWidthMm: 170.0,
+            sourceHeightMm: 242.5,
+            targetPaperWidthMm: 210.0,
+            targetPaperHeightMm: 297.0,
+            hardwareMargins: epsonL1210A4,
+            outputOrientation: PageOrientationMode.Portrait,
+            fitMode: PageFitMode.TightEdgeToEdge);
+
+        Assert.Equal(1.2, tightStandard.EffectiveScaleRatio, 2);
+        Assert.Equal(2.96, tightStandard.DestLeftMm, 2);
+        Assert.Equal(2.96, tightStandard.DestTopMm, 2);
+        Assert.Equal(204.0, tightStandard.DestWidthMm, 1);
+        Assert.Equal(291.0, tightStandard.DestHeightMm, 1);
+        Assert.False(tightStandard.HasClippingRisk);
+
+        // 3. TightEdgeToEdge on Borderless paper (Offset = 0.0, Printable = 210x297) reaches 0.0mm physical edge!
+        var epsonBorderlessA4 = new PrintableAreaMmDto(210.0, 297.0, 0.0, 0.0, 210.0, 297.0);
+        var tightBorderless = PageLayoutCalculator.ComputePlacement(
+            sourceWidthMm: 170.0,
+            sourceHeightMm: 242.5,
+            targetPaperWidthMm: 210.0,
+            targetPaperHeightMm: 297.0,
+            hardwareMargins: epsonBorderlessA4,
+            outputOrientation: PageOrientationMode.Portrait,
+            fitMode: PageFitMode.TightEdgeToEdge);
+
+        Assert.Equal(0.0, tightBorderless.DestTopMm, 2);
+        Assert.Equal(297.0, tightBorderless.DestHeightMm, 1);
+    }
 }

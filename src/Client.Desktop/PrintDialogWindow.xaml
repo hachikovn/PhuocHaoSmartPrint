@@ -149,13 +149,12 @@
                         </Grid>
 
                         <!-- Scaling & Fit Mode -->
-                        <TextBlock Text="Tỷ lệ thu phóng &amp; Bố cục" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />
-                        <ComboBox SelectedIndex="{Binding FitModeIndex}" Margin="0,0,0,6">
-                            <ComboBoxItem Content="Vừa vùng in của máy in (Khuyên dùng)" />
-                            <ComboBoxItem Content="Kích thước thực tế (100%)" />
-                            <ComboBoxItem Content="Chỉ thu nhỏ trang quá khổ" />
-                            <ComboBoxItem Content="Tỷ lệ tùy chỉnh (%)" />
-                        </ComboBox>
+                        <TextBlock Text="Tỷ lệ thu phóng &amp; Lề trang" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding FitModeOptions}"
+                                  SelectedValue="{Binding SelectedFitMode}"
+                                  SelectedValuePath="Mode"
+                                  DisplayMemberPath="DisplayNameVi"
+                                  Margin="0,0,0,6" />
                         <DockPanel Margin="0,0,0,6" Visibility="{Binding IsCustomScaleSelected, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="Nhập tỷ lệ (%):" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" />
                             <TextBox Text="{Binding CustomScalePercent, UpdateSourceTrigger=PropertyChanged}" />
@@ -167,11 +166,18 @@
                         </WrapPanel>
                         <CheckBox Content="Tự cắt khoảng trắng cuối trang (Hóa đơn 1/2 A4 / Máy in kim)"
                                   IsChecked="{Binding TrimTrailingBlankArea}"
-                                  Margin="0,0,0,10"
+                                  Margin="0,0,0,4"
                                   FontSize="11.8"
                                   Foreground="#1E40AF"
                                   FontWeight="Medium"
                                   ToolTip="Tự động bỏ phần giấy trắng nửa dưới trang A4 để in vừa khít 100% lên giấy đục lỗ 210x148.5mm (LQ-310)" />
+                        <CheckBox Content="In đậm sắc nét (Chống mờ cho Máy in kim LQ-310 / Hóa đơn)"
+                                  IsChecked="{Binding EnhanceDotMatrixCrispness}"
+                                  Margin="0,0,0,10"
+                                  FontSize="11.8"
+                                  Foreground="#15803D"
+                                  FontWeight="SemiBold"
+                                  ToolTip="Khử răng cưa xám halftone và tăng cường nét mảnh thành đen đặc 100% giúp đầu kim 24-pin gõ rõ nét, không bị mờ" />
 
                         <!-- Page Range -->
                         <TextBlock Text="Phạm vi trang in" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />

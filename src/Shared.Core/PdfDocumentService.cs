@@ -9,6 +9,12 @@ public sealed record PdfInspectionResult(
     double FirstPageHeightMm,
     PageOrientationMode SourceOrientation);
 
+public sealed record PdfCropRegionMm(
+    double LeftMm,
+    double TopMm,
+    double WidthMm,
+    double HeightMm);
+
 public sealed record RenderedPdfBitmap(
     int WidthPx,
     int HeightPx,
@@ -25,6 +31,8 @@ public static class PdfDocumentService
     private const int FPDF_ANNOT = 0x01;
     private const int FPDF_LCD_TEXT = 0x02;
     private const int FPDF_PRINTING = 0x800;
+    private const int FPDF_RENDER_NO_SMOOTHTEXT = 0x10000000;
+    private const int FPDF_RENDER_NO_SMOOTHPATH = 0x20000000;
 
     private static void EnsureInitialized()
     {
@@ -99,6 +107,40 @@ public static class PdfDocumentService
         }
     }
 
+    public static (double WidthMm, double HeightMm, PdfCropRegionMm? CropRegion) ResolveEffectivePageRegionMm(
+        string pdfPath,
+        int pageIndexZeroBased,
+        double targetPaperWidthMm,
+        double targetPaperHeightMm,
+        bool trimTrailingBlankArea,
+        bool cropAllFourWhiteMargins)
+    {
+        var (fullW, fullH) = GetPageSizeMm(pdfPath, pageIndexZeroBased);
+
+        // 1. Tight Edge-to-Edge / Borderless mode: strip white margins on all 4 sides so content reaches the very edge!
+        if (cropAllFourWhiteMargins)
+        {
+            var bbox = DetectContentBoundingBoxMm(pdfPath, pageIndexZeroBased, fullW, fullH, padMm: 0.6);
+            if (bbox is not null && (bbox.WidthMm < fullW - 1.5 || bbox.HeightMm < fullH - 1.5))
+            {
+                return (bbox.WidthMm, bbox.HeightMm, bbox);
+            }
+        }
+
+        // 2. Half-A4 / Dot-Matrix trailing blank-bottom trim (e.g. A4 210x297 with bottom half blank -> 210x148.5mm)
+        if (trimTrailingBlankArea && fullH > targetPaperHeightMm + 12.0 && targetPaperHeightMm >= 30.0)
+        {
+            double contentBottomMm = DetectLowestNonWhiteContentMm(pdfPath, pageIndexZeroBased, fullW, fullH);
+            if (contentBottomMm > 5.0 && contentBottomMm <= targetPaperHeightMm + 2.5)
+            {
+                double cropH = Math.Min(fullH, targetPaperHeightMm);
+                return (fullW, cropH, new PdfCropRegionMm(0, 0, fullW, cropH));
+            }
+        }
+
+        return (fullW, fullH, null);
+    }
+
     public static (double WidthMm, double HeightMm, double? CroppedTopHeightMm) ResolveEffectivePageSizeMm(
         string pdfPath,
         int pageIndexZeroBased,
@@ -106,23 +148,56 @@ public static class PdfDocumentService
         double targetPaperHeightMm,
         bool trimTrailingBlankArea)
     {
-        var (fullW, fullH) = GetPageSizeMm(pdfPath, pageIndexZeroBased);
-        if (!trimTrailingBlankArea || fullH <= targetPaperHeightMm + 12.0 || targetPaperHeightMm < 30.0)
+        var (w, h, crop) = ResolveEffectivePageRegionMm(
+            pdfPath, pageIndexZeroBased, targetPaperWidthMm, targetPaperHeightMm, trimTrailingBlankArea, cropAllFourWhiteMargins: false);
+        return (w, h, crop?.HeightMm);
+    }
+
+    public static PdfCropRegionMm? DetectContentBoundingBoxMm(
+        string pdfPath,
+        int pageIndexZeroBased,
+        double fullWidthMm,
+        double fullHeightMm,
+        double padMm = 0.6)
+    {
+        int scanW = Math.Clamp((int)Math.Round(fullWidthMm * 72.0 / 25.4), 120, 900);
+        int scanH = Math.Clamp((int)Math.Round(fullHeightMm * 72.0 / 25.4), 120, 1200);
+        var lowRes = RenderPageBgra(pdfPath, pageIndexZeroBased, scanW, scanH, rotate90Degrees: false, forPrinting: true);
+
+        int stride = lowRes.StrideBytes;
+        byte[] buf = lowRes.BgraPixels;
+
+        int minX = scanW, minY = scanH, maxX = -1, maxY = -1;
+        for (int y = 0; y < scanH; y++)
         {
-            return (fullW, fullH, null);
+            int rowOffset = y * stride;
+            for (int x = 0; x < scanW; x++)
+            {
+                int px = rowOffset + (x * 4);
+                if (buf[px] < 246 || buf[px + 1] < 246 || buf[px + 2] < 246)
+                {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
         }
 
-        // Common invoice/dot-matrix scenario (e.g. Epson LQ-310 Half-A4 210 x 148.5 mm):
-        // Virtual printer captured a full A4 Portrait page (210 x 297 mm) where the invoice occupies only the top half
-        // and the bottom half is 100% blank white space. Scan at 72 DPI (~2ms) to verify trailing area is blank!
-        double contentBottomMm = DetectLowestNonWhiteContentMm(pdfPath, pageIndexZeroBased, fullW, fullH);
-        if (contentBottomMm > 5.0 && contentBottomMm <= targetPaperHeightMm + 2.5)
-        {
-            double cropH = Math.Min(fullH, targetPaperHeightMm);
-            return (fullW, cropH, cropH);
-        }
+        if (maxX < minX || maxY < minY)
+            return null;
 
-        return (fullW, fullH, null);
+        double leftMm = Math.Max(0.0, (minX * fullWidthMm / scanW) - padMm);
+        double topMm = Math.Max(0.0, (minY * fullHeightMm / scanH) - padMm);
+        double rightMm = Math.Min(fullWidthMm, ((maxX + 1) * fullWidthMm / scanW) + padMm);
+        double bottomMm = Math.Min(fullHeightMm, ((maxY + 1) * fullHeightMm / scanH) + padMm);
+
+        double wMm = rightMm - leftMm;
+        double hMm = bottomMm - topMm;
+        if (wMm < 15.0 || hMm < 15.0)
+            return null;
+
+        return new PdfCropRegionMm(leftMm, topMm, wMm, hMm);
     }
 
     public static double DetectLowestNonWhiteContentMm(
@@ -164,7 +239,10 @@ public static class PdfDocumentService
         int targetHeightPx,
         bool rotate90Degrees = false,
         bool forPrinting = false,
-        double? cropTopHeightMm = null)
+        double? cropTopHeightMm = null,
+        PdfCropRegionMm? cropRegion = null,
+        bool enhanceDotMatrixCrispBlack = false,
+        bool reinforceVerticalLines360Dpi = false)
     {
         targetWidthPx = Math.Clamp(targetWidthPx, 32, 7200);
         targetHeightPx = Math.Clamp(targetHeightPx, 32, 7200);
@@ -191,42 +269,75 @@ public static class PdfDocumentService
                 {
                     double wPt = NativePdfium.FPDF_GetPageWidth(page);
                     double hPt = NativePdfium.FPDF_GetPageHeight(page);
+                    double fullWidthMm = PointsToMm(wPt);
+                    double fullHeightMm = PointsToMm(hPt);
 
-                    var bitmap = NativePdfium.FPDFBitmap_Create(targetWidthPx, targetHeightPx, 0);
+                    var effectiveCrop = cropRegion;
+                    if (effectiveCrop is null && cropTopHeightMm.HasValue &&
+                        cropTopHeightMm.Value > 10.0 && cropTopHeightMm.Value < fullHeightMm - 1.0)
+                    {
+                        effectiveCrop = new PdfCropRegionMm(0, 0, fullWidthMm, cropTopHeightMm.Value);
+                    }
+
+                    // If both 90-degree rotation and sub-region crop are active, render unrotated crop first then transpose 90° CW
+                    bool postRotateAfterCrop = rotate90Degrees && effectiveCrop is not null;
+                    int bmpW = postRotateAfterCrop ? targetHeightPx : targetWidthPx;
+                    int bmpH = postRotateAfterCrop ? targetWidthPx : targetHeightPx;
+
+                    var bitmap = NativePdfium.FPDFBitmap_Create(bmpW, bmpH, 0);
                     if (bitmap == IntPtr.Zero)
                         throw new OutOfMemoryException("Không đủ bộ nhớ để kết xuất trang in.");
 
                     try
                     {
-                        NativePdfium.FPDFBitmap_FillRect(bitmap, 0, 0, targetWidthPx, targetHeightPx, 0xFFFFFFFF);
+                        NativePdfium.FPDFBitmap_FillRect(bitmap, 0, 0, bmpW, bmpH, 0xFFFFFFFF);
 
-                        int rotationFlag = rotate90Degrees ? 1 : 0;
+                        int rotationFlag = (!postRotateAfterCrop && rotate90Degrees) ? 1 : 0;
                         int flags = FPDF_ANNOT | (forPrinting ? FPDF_PRINTING : FPDF_LCD_TEXT);
-
-                        double fullHeightMm = PointsToMm(hPt);
-                        int renderSizeY = targetHeightPx;
-                        if (!rotate90Degrees &&
-                            cropTopHeightMm.HasValue &&
-                            cropTopHeightMm.Value > 10.0 &&
-                            cropTopHeightMm.Value < fullHeightMm - 1.0)
+                        if (enhanceDotMatrixCrispBlack)
                         {
-                            renderSizeY = Math.Max(targetHeightPx, (int)Math.Round(targetHeightPx * (fullHeightMm / cropTopHeightMm.Value)));
+                            flags |= FPDF_RENDER_NO_SMOOTHTEXT | FPDF_RENDER_NO_SMOOTHPATH;
                         }
 
-                        NativePdfium.FPDF_RenderPageBitmap(bitmap, page, 0, 0, targetWidthPx, renderSizeY, rotationFlag, flags);
+                        int startX = 0, startY = 0, renderSizeX = bmpW, renderSizeY = bmpH;
+                        if (effectiveCrop is not null && effectiveCrop.WidthMm > 5.0 && effectiveCrop.HeightMm > 5.0)
+                        {
+                            double pxPerMmX = bmpW / effectiveCrop.WidthMm;
+                            double pxPerMmY = bmpH / effectiveCrop.HeightMm;
+                            renderSizeX = Math.Max(bmpW, (int)Math.Round(fullWidthMm * pxPerMmX));
+                            renderSizeY = Math.Max(bmpH, (int)Math.Round(fullHeightMm * pxPerMmY));
+                            startX = -(int)Math.Round(effectiveCrop.LeftMm * pxPerMmX);
+                            startY = -(int)Math.Round(effectiveCrop.TopMm * pxPerMmY);
+                        }
+
+                        NativePdfium.FPDF_RenderPageBitmap(bitmap, page, startX, startY, renderSizeX, renderSizeY, rotationFlag, flags);
 
                         int stride = NativePdfium.FPDFBitmap_GetStride(bitmap);
                         IntPtr scan0 = NativePdfium.FPDFBitmap_GetBuffer(bitmap);
-                        byte[] pixels = new byte[stride * targetHeightPx];
+                        byte[] pixels = new byte[stride * bmpH];
                         Marshal.Copy(scan0, pixels, 0, pixels.Length);
 
+                        int finalW = bmpW;
+                        int finalH = bmpH;
+                        int finalStride = stride;
+
+                        if (postRotateAfterCrop)
+                        {
+                            (pixels, finalW, finalH, finalStride) = RotateBgra90Clockwise(pixels, bmpW, bmpH, stride);
+                        }
+
+                        if (enhanceDotMatrixCrispBlack)
+                        {
+                            ApplyDotMatrixCrispInkEnhancement(pixels, finalW, finalH, finalStride, reinforceVerticalLines360Dpi);
+                        }
+
                         return new RenderedPdfBitmap(
-                            targetWidthPx,
-                            targetHeightPx,
-                            stride,
+                            finalW,
+                            finalH,
+                            finalStride,
                             pixels,
-                            PointsToMm(wPt),
-                            PointsToMm(hPt));
+                            fullWidthMm,
+                            fullHeightMm);
                     }
                     finally
                     {
@@ -243,6 +354,108 @@ public static class PdfDocumentService
                 NativePdfium.FPDF_CloseDocument(doc);
             }
         }
+    }
+
+    /// <summary>
+    /// Eliminates anti-aliased gray pixels so 24-pin impact dot-matrix drivers (e.g. Epson LQ-310 ESC/P2)
+    /// NEVER apply checkerboard halftone dithering, and reinforces 1-pixel thin hairlines for bold ribbon strikes.
+    /// </summary>
+    public static void ApplyDotMatrixCrispInkEnhancement(
+        byte[] bgraPixels,
+        int widthPx,
+        int heightPx,
+        int strideBytes,
+        bool reinforceHorizontal1PxStrokes = true)
+    {
+        const int inkLuminanceThreshold = 212;
+
+        // Pass 1: Crisp 1-bit snap (all anti-aliased text stems, diacritics & gray Excel borders -> pure #000000 black)
+        for (int y = 0; y < heightPx; y++)
+        {
+            int row = y * strideBytes;
+            for (int x = 0; x < widthPx; x++)
+            {
+                int i = row + (x * 4);
+                int lum = (29 * bgraPixels[i] + 150 * bgraPixels[i + 1] + 77 * bgraPixels[i + 2]) >> 8;
+                byte v = lum <= inkLuminanceThreshold ? (byte)0 : (byte)255;
+                bgraPixels[i] = v;
+                bgraPixels[i + 1] = v;
+                bgraPixels[i + 2] = v;
+                bgraPixels[i + 3] = 255;
+            }
+        }
+
+        // Pass 2: Reinforce isolated 1-pixel-thin strokes so 360x180 DPI 24-pin printheads fire full-density strikes
+        // without closing up small font counters!
+        if (reinforceHorizontal1PxStrokes && widthPx > 4)
+        {
+            for (int y = 0; y < heightPx; y++)
+            {
+                int row = y * strideBytes;
+                for (int x = 1; x < widthPx - 2; x++)
+                {
+                    int idx = row + (x * 4);
+                    if (bgraPixels[idx] == 0 &&
+                        bgraPixels[idx - 4] == 255 &&
+                        bgraPixels[idx + 4] == 255 &&
+                        bgraPixels[idx + 8] == 255)
+                    {
+                        // Widen isolated 1px vertical stem/border to 2px (only when x+2 is white so adjacent characters never merge!)
+                        bgraPixels[idx + 4] = 0;
+                        bgraPixels[idx + 5] = 0;
+                        bgraPixels[idx + 6] = 0;
+                        x++; // skip the newly darkened pixel
+                    }
+                }
+            }
+        }
+    }
+
+    public static bool IsLikelyDotMatrixOrImpactPrinter(string? printerOrDriverName, bool supportsColor, int maxDpiY = 600)
+    {
+        if (!string.IsNullOrWhiteSpace(printerOrDriverName))
+        {
+            string[] markers =
+            {
+                "LQ-", "LQ ", "LQ310", "LQ300", "LQ2190", "LQ590", "LQ680",
+                "LX-", "LX ", "LX310", "LX300",
+                "FX-", "DFX-", "PLQ-", "DLQ-",
+                "ESC/P", "Dot Matrix", "9-Pin", "24-Pin",
+                "MICROLINE", "OKI ML", "Tally"
+            };
+            foreach (var m in markers)
+            {
+                if (printerOrDriverName.Contains(m, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+
+        return !supportsColor && maxDpiY > 0 && maxDpiY <= 180;
+    }
+
+    private static (byte[] Pixels, int Width, int Height, int Stride) RotateBgra90Clockwise(byte[] src, int srcW, int srcH, int srcStride)
+    {
+        int dstW = srcH;
+        int dstH = srcW;
+        int dstStride = dstW * 4;
+        byte[] dst = new byte[dstStride * dstH];
+
+        for (int y = 0; y < srcH; y++)
+        {
+            int srcRow = y * srcStride;
+            int dstX = srcH - 1 - y;
+            for (int x = 0; x < srcW; x++)
+            {
+                int sIdx = srcRow + (x * 4);
+                int dIdx = (x * dstStride) + (dstX * 4);
+                dst[dIdx] = src[sIdx];
+                dst[dIdx + 1] = src[sIdx + 1];
+                dst[dIdx + 2] = src[sIdx + 2];
+                dst[dIdx + 3] = src[sIdx + 3];
+            }
+        }
+
+        return (dst, dstW, dstH, dstStride);
     }
 
     private static IntPtr LoadDocumentUtf8(string fullPath)

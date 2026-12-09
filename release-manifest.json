@@ -1,10 +1,10 @@
 {
-    "version":  "1.1.6",
-    "publishedAtUtc":  "2026-12-08T20:04:14.8572661+00:00",
-    "releaseNotesVi":  "Phiên bản v1.1.6: Bổ sung Cấu hình thông minh (tự ghi nhớ tài liệu/mẫu phiếu đã in trước đó để tự động chọn sẵn máy in \u0026 thông số cho các lần sau) và chuyển mặc định chất lượng in + chế độ màu từ Tiết kiệm sang Bình thường (Tiêu chuẩn).",
-    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.6/PhuocHao-PrintServer-Setup.exe",
-    "serverInstallerSha256":  "ca43cbd30f125e3138871f1acf53caa51d9f263908afd3e799ebcfd6267e7d45",
-    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.6/PhuocHao-PrintClient-Setup.exe",
-    "clientInstallerSha256":  "4cca21684a156f783efdf87b4c9a046f7ee003a05e019b5dbf88468fbc6da5a2",
-    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.6"
+    "version":  "1.1.7",
+    "publishedAtUtc":  "2026-12-09T11:21:10.0250430+00:00",
+    "releaseNotesVi":  "Khắc phục triệt để lỗi in mờ trên máy in kim (EPSON LQ-310: khử hạt xám halftone sang đen đặc 100%, gia cố nét mảnh 360x180 DPI) và lỗi lề lớn trên máy in phun (mặc định Chuẩn 1:1 không cộng dồn lề + chế độ In sát viền tối đa tự cắt lề trắng 4 cạnh).",
+    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.7/PhuocHao-PrintServer-Setup.exe",
+    "serverInstallerSha256":  "fd96e919cc25aaed3ae0ea37121de820fefc6097cc741e0ac4fba1266255bde8",
+    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.7/PhuocHao-PrintClient-Setup.exe",
+    "clientInstallerSha256":  "ebe281e50ceb0610bfa1bb83a24100bfb6bc6cf6f1623a59b7395165fa17b7e1",
+    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.7"
 }

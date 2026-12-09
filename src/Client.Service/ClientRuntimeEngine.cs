@@ -226,17 +226,40 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
                 if (targetPrinter is not null)
                 {
                     var normalRes = SmartPrintMemoryService.SelectNormalDefaultResolution(targetPrinter.Capabilities.Resolutions);
+                    int maxCapDpiY = targetPrinter.Capabilities.Resolutions.Count > 0
+                        ? targetPrinter.Capabilities.Resolutions.Max(r => r.DpiY)
+                        : 600;
+                    bool isDotMatrix = PdfDocumentService.IsLikelyDotMatrixOrImpactPrinter(
+                        $"{targetPrinter.FriendlyName} {targetPrinter.SystemName} {targetPrinter.DriverName}",
+                        targetPrinter.Capabilities.SupportsColor,
+                        maxCapDpiY);
+
                     var defaultTicket = new PrintTicketDto(
                         targetPrinter.Id,
                         targetPrinter.FriendlyName,
                         Orientation: captured.SourceOrientation,
                         ColorMode: targetPrinter.Capabilities.SupportsColor ? ColorOutputMode.Color : ColorOutputMode.Monochrome,
                         DpiX: normalRes?.DpiX ?? 600,
-                        DpiY: normalRes?.DpiY ?? 600);
+                        DpiY: normalRes?.DpiY ?? 600,
+                        FitMode: PageFitMode.PhysicalSheetMatch,
+                        EnhanceDotMatrixCrispness: isDotMatrix,
+                        HasExplicitFitModeChoice: true);
 
                     var chosenTicket = smartMatch?.Profile.Ticket
                                        ?? LoadLastTicketForPrinter(settings, targetPrinter.Id)
                                        ?? defaultTicket;
+
+                    if (!chosenTicket.HasExplicitFitModeChoice)
+                    {
+                        chosenTicket = chosenTicket with
+                        {
+                            FitMode = chosenTicket.FitMode == PageFitMode.FitToPrintableArea
+                                ? PageFitMode.PhysicalSheetMatch
+                                : chosenTicket.FitMode,
+                            EnhanceDotMatrixCrispness = chosenTicket.EnhanceDotMatrixCrispness || isDotMatrix,
+                            HasExplicitFitModeChoice = true
+                        };
+                    }
 
                     await ConfirmAndEnqueueJobAsync(captured.JobId, chosenTicket with
                     {

@@ -96,32 +96,130 @@ public static class PageLayoutCalculator
         double effSrcH = rotate90 ? sourceWidthMm : sourceHeightMm;
 
         double fitRatio = Math.Min(printableW / effSrcW, printableH / effSrcH);
-        double scale = fitMode switch
+        double sheetRatio = Math.Min(paperW / effSrcW, paperH / effSrcH);
+        bool fitsPhysicalSheet = effSrcW <= paperW + 2.0 && effSrcH <= paperH + 2.0;
+        bool samePhysicalSheet = Math.Abs(effSrcW - paperW) <= 2.5 && Math.Abs(effSrcH - paperH) <= 2.5;
+
+        double scale;
+        double destW;
+        double destH;
+        double destLeft;
+        double destTop;
+        bool hasClipping;
+
+        switch (fitMode)
         {
-            PageFitMode.FitToPrintableArea => fitRatio,
-            PageFitMode.ShrinkOversize => Math.Min(1.0, fitRatio),
-            PageFitMode.ActualSize => 1.0,
-            PageFitMode.CustomScale => Math.Clamp(customScalePercent, 10.0, 400.0) / 100.0,
-            _ => fitRatio
-        };
+            case PageFitMode.PhysicalSheetMatch:
+            {
+                // 1:1 physical paper mapping (no double margin!).
+                // Same-size sheets (A4->A4, Half-A4->Half-A4) map (0,0)-(paperW,paperH) directly to physical paper origin.
+                // Smaller sheets stay 100% scale; oversized sheets (e.g. A3->A4) auto-shrink into printable area.
+                if (samePhysicalSheet)
+                {
+                    scale = sheetRatio;
+                    destW = effSrcW * scale;
+                    destH = effSrcH * scale;
+                    destLeft = (paperW - destW) / 2.0;
+                    destTop = (paperH - destH) / 2.0;
+                }
+                else if (fitsPhysicalSheet)
+                {
+                    scale = 1.0;
+                    destW = effSrcW;
+                    destH = effSrcH;
+                    destLeft = centerOnPage
+                        ? (paperW - destW) / 2.0
+                        : marginLeft;
+                    destTop = centerOnPage
+                        ? (paperH - destH) / 2.0
+                        : marginTop;
+                }
+                else
+                {
+                    scale = fitRatio;
+                    destW = effSrcW * scale;
+                    destH = effSrcH * scale;
+                    destLeft = (centerOnPage && destW < printableW)
+                        ? marginLeft + (printableW - destW) / 2.0
+                        : marginLeft;
+                    destTop = (centerOnPage && destH < printableH)
+                        ? marginTop + (printableH - destH) / 2.0
+                        : marginTop;
+                }
 
-        double destW = effSrcW * scale;
-        double destH = effSrcH * scale;
+                hasClipping = false;
+                break;
+            }
 
-        // Never shift top/left into negative coordinates if content exceeds printable area (prevents header clipping!)
-        double destLeft = (centerOnPage && destW < printableW)
-            ? marginLeft + (printableW - destW) / 2.0
-            : marginLeft;
-        double destTop = (centerOnPage && destH < printableH)
-            ? marginTop + (printableH - destH) / 2.0
-            : marginTop;
+            case PageFitMode.TightEdgeToEdge:
+            {
+                // Source white margins on all 4 sides were already stripped by ResolveEffectivePageRegionMm;
+                // expand/place right up to the maximum hardware printable edge (0mm on Borderless, ~2.9mm on standard Inkjet).
+                scale = fitRatio;
+                destW = effSrcW * scale;
+                destH = effSrcH * scale;
+                destLeft = (centerOnPage && destW < printableW)
+                    ? marginLeft + (printableW - destW) / 2.0
+                    : marginLeft;
+                destTop = (centerOnPage && destH < printableH)
+                    ? marginTop + (printableH - destH) / 2.0
+                    : marginTop;
+                hasClipping = false;
+                break;
+            }
 
-        bool clipsWidth = destW > printableW + 0.5;
-        bool clipsHeight = destH > printableH + 0.5;
-        bool hasClipping = clipsWidth || clipsHeight;
+            case PageFitMode.ActualSize:
+            {
+                scale = 1.0;
+                destW = effSrcW;
+                destH = effSrcH;
+                if (samePhysicalSheet)
+                {
+                    destLeft = (paperW - destW) / 2.0;
+                    destTop = (paperH - destH) / 2.0;
+                }
+                else
+                {
+                    destLeft = (centerOnPage && destW < paperW) ? (paperW - destW) / 2.0 : 0.0;
+                    destTop = (centerOnPage && destH < paperH) ? (paperH - destH) / 2.0 : 0.0;
+                }
+
+                hasClipping = destW > paperW + 1.5 || destH > paperH + 1.5;
+                break;
+            }
+
+            case PageFitMode.CustomScale:
+            {
+                scale = Math.Clamp(customScalePercent, 10.0, 400.0) / 100.0;
+                destW = effSrcW * scale;
+                destH = effSrcH * scale;
+                // Symmetrical physical-sheet placement allows >100% scale to bleed evenly toward all 4 edges
+                destLeft = centerOnPage ? (paperW - destW) / 2.0 : 0.0;
+                destTop = centerOnPage ? (paperH - destH) / 2.0 : 0.0;
+                hasClipping = destW > paperW + 2.0 || destH > paperH + 2.0;
+                break;
+            }
+
+            case PageFitMode.ShrinkOversize:
+            case PageFitMode.FitToPrintableArea:
+            default:
+            {
+                scale = fitMode == PageFitMode.ShrinkOversize ? Math.Min(1.0, fitRatio) : fitRatio;
+                destW = effSrcW * scale;
+                destH = effSrcH * scale;
+                destLeft = (centerOnPage && destW < printableW)
+                    ? marginLeft + (printableW - destW) / 2.0
+                    : marginLeft;
+                destTop = (centerOnPage && destH < printableH)
+                    ? marginTop + (printableH - destH) / 2.0
+                    : marginTop;
+                hasClipping = destW > printableW + 0.5 || destH > printableH + 0.5;
+                break;
+            }
+        }
 
         string? warning = hasClipping
-            ? $"Nội dung tài liệu ({destW:F0}×{destH:F0} mm) vượt ngoài vùng in của máy in ({printableW:F0}×{printableH:F0} mm) và có thể bị cắt lề. Khuyến nghị chọn 'Vừa vùng in' hoặc 'Thu nhỏ trang quá khổ'."
+            ? $"Nội dung tài liệu ({destW:F0}×{destH:F0} mm) vượt ngoài khổ giấy đích ({paperW:F0}×{paperH:F0} mm) và có thể bị cắt lề. Khuyến nghị chọn 'Chuẩn 1:1 theo trang giấy' hoặc 'In sát viền tối đa'."
             : null;
 
         return new ComputedPagePlacement(

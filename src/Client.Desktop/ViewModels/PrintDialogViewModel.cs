@@ -11,6 +11,8 @@ using Shared.UI;
 
 namespace Client.Desktop.ViewModels;
 
+public sealed record FitModeOptionItem(PageFitMode Mode, string DisplayNameVi);
+
 public sealed class PrintDialogViewModel : ObservableObject
 {
     private readonly ClientRuntimeEngine _engine;
@@ -27,11 +29,12 @@ public sealed class PrintDialogViewModel : ObservableObject
     private bool _collate = true;
     private int _duplexIndex; // 0=Simplex, 1=LongEdge, 2=ShortEdge
     private int _colorIndex;  // 0=Monochrome, 1=Color
-    private int _fitModeIndex; // 0=FitToPrintable, 1=ActualSize, 2=ShrinkOversize, 3=CustomScale
+    private PageFitMode _selectedFitMode = PageFitMode.PhysicalSheetMatch;
     private double _customScalePercent = 100.0;
     private bool _centerOnPage = true;
     private bool _autoRotate;
     private bool _trimTrailingBlankArea = true;
+    private bool _enhanceDotMatrixCrispness;
 
     private bool _useAllPages = true;
     private string _customPageRange = "";
@@ -60,6 +63,15 @@ public sealed class PrintDialogViewModel : ObservableObject
     public ObservableCollection<PaperSizeOptionDto> PaperSizes { get; } = new();
     public ObservableCollection<PaperBinOptionDto> PaperBins { get; } = new();
     public ObservableCollection<PrintResolutionOptionDto> Resolutions { get; } = new();
+    public IReadOnlyList<FitModeOptionItem> FitModeOptions { get; } = new[]
+    {
+        new FitModeOptionItem(PageFitMode.PhysicalSheetMatch, "Chuẩn 1:1 theo khổ giấy — Không cộng dồn lề (Khuyên dùng)"),
+        new FitModeOptionItem(PageFitMode.TightEdgeToEdge, "In sát viền tối đa — Tự cắt hết lề trắng 4 cạnh"),
+        new FitModeOptionItem(PageFitMode.FitToPrintableArea, "Co vừa trong vùng in phần cứng"),
+        new FitModeOptionItem(PageFitMode.ActualSize, "Kích thước thực tế (100%)"),
+        new FitModeOptionItem(PageFitMode.ShrinkOversize, "Chỉ thu nhỏ trang quá khổ"),
+        new FitModeOptionItem(PageFitMode.CustomScale, "Tỷ lệ tùy chỉnh (%)")
+    };
 
     public string DocumentTitle => _captured.DocumentName;
     public int TotalPages => _captured.SourcePageCount;
@@ -166,12 +178,12 @@ public sealed class PrintDialogViewModel : ObservableObject
     public int DuplexIndex { get => _duplexIndex; set => SetProperty(ref _duplexIndex, SupportsDuplex ? value : 0); }
     public int ColorIndex { get => _colorIndex; set => SetProperty(ref _colorIndex, SupportsColor ? value : 0); }
 
-    public int FitModeIndex
+    public PageFitMode SelectedFitMode
     {
-        get => _fitModeIndex;
+        get => _selectedFitMode;
         set
         {
-            if (SetProperty(ref _fitModeIndex, value))
+            if (SetProperty(ref _selectedFitMode, value))
             {
                 OnPropertyChanged(nameof(IsCustomScaleSelected));
                 _ = RenderPreviewAsync();
@@ -179,7 +191,7 @@ public sealed class PrintDialogViewModel : ObservableObject
         }
     }
 
-    public bool IsCustomScaleSelected => FitModeIndex == 3;
+    public bool IsCustomScaleSelected => SelectedFitMode == PageFitMode.CustomScale;
 
     public double CustomScalePercent
     {
@@ -213,6 +225,16 @@ public sealed class PrintDialogViewModel : ObservableObject
                 AutoAlignOrientationToPaper(SelectedPaper);
                 _ = RenderPreviewAsync();
             }
+        }
+    }
+
+    public bool EnhanceDotMatrixCrispness
+    {
+        get => _enhanceDotMatrixCrispness;
+        set
+        {
+            if (SetProperty(ref _enhanceDotMatrixCrispness, value))
+                _ = RenderPreviewAsync();
         }
     }
 
@@ -388,11 +410,19 @@ public sealed class PrintDialogViewModel : ObservableObject
         OnPropertyChanged(nameof(CenterOnPage));
         _collate = saved.Collate;
         OnPropertyChanged(nameof(Collate));
-        _fitModeIndex = (int)saved.FitMode;
-        OnPropertyChanged(nameof(FitModeIndex));
+        _selectedFitMode = (!saved.HasExplicitFitModeChoice && saved.FitMode == PageFitMode.FitToPrintableArea)
+            ? PageFitMode.PhysicalSheetMatch
+            : saved.FitMode;
+        OnPropertyChanged(nameof(SelectedFitMode));
         OnPropertyChanged(nameof(IsCustomScaleSelected));
         _customScalePercent = saved.CustomScalePercent;
         OnPropertyChanged(nameof(CustomScalePercent));
+
+        bool isDotMatrixHw = IsSelectedPrinterLikelyDotMatrix();
+        _enhanceDotMatrixCrispness = saved.HasExplicitFitModeChoice
+            ? saved.EnhanceDotMatrixCrispness
+            : isDotMatrixHw;
+        OnPropertyChanged(nameof(EnhanceDotMatrixCrispness));
 
         var matchingPaper = PaperSizes.FirstOrDefault(x => x.PaperId == saved.PaperId)
                             ?? PaperSizes.FirstOrDefault(x =>
@@ -418,8 +448,10 @@ public sealed class PrintDialogViewModel : ObservableObject
         if (matchingBin is not null)
             SelectedBin = matchingBin;
 
-        // Only restore <300 DPI Economy/Draft if user explicitly saved it for this specific document
-        if (allowEconomyResolutionFromTicket || (saved.DpiX >= 300 && saved.DpiY >= 180))
+        // Only restore <300 DPI Economy/Draft if user explicitly saved it AND we are not auto-upgrading a dot-matrix printer to crisp Letter Quality
+        bool isDotMatrixCrisp = _enhanceDotMatrixCrispness && IsSelectedPrinterLikelyDotMatrix();
+        if ((allowEconomyResolutionFromTicket && (!isDotMatrixCrisp || saved.DpiX >= 240)) ||
+            (saved.DpiX >= 300 && saved.DpiY >= 180))
         {
             var matchingRes = Resolutions.FirstOrDefault(r => r.DpiX == saved.DpiX && r.DpiY == saved.DpiY);
             if (matchingRes is not null)
@@ -489,6 +521,28 @@ public sealed class PrintDialogViewModel : ObservableObject
         DuplexIndex = 0;
         // Default to Normal Standard Color when printer supports color; user chooses Monochrome manually when wanting economy!
         ColorIndex = SupportsColor ? 1 : 0;
+
+        _selectedFitMode = PageFitMode.PhysicalSheetMatch;
+        OnPropertyChanged(nameof(SelectedFitMode));
+        OnPropertyChanged(nameof(IsCustomScaleSelected));
+
+        _enhanceDotMatrixCrispness = IsSelectedPrinterLikelyDotMatrix();
+        OnPropertyChanged(nameof(EnhanceDotMatrixCrispness));
+    }
+
+    private bool IsSelectedPrinterLikelyDotMatrix()
+    {
+        if (SelectedPrinter is null)
+            return false;
+
+        int maxDpiY = SelectedPrinter.Capabilities.Resolutions.Count > 0
+            ? SelectedPrinter.Capabilities.Resolutions.Max(r => r.DpiY)
+            : 600;
+
+        return PdfDocumentService.IsLikelyDotMatrixOrImpactPrinter(
+            $"{SelectedPrinter.FriendlyName} {SelectedPrinter.SystemName} {SelectedPrinter.DriverName}",
+            SelectedPrinter.Capabilities.SupportsColor,
+            maxDpiY);
     }
 
     private static string CleanDriverString(string? raw, string fallback)
@@ -556,16 +610,18 @@ public sealed class PrintDialogViewModel : ObservableObject
         var outOrientation = IsPortrait ? PageOrientationMode.Portrait : PageOrientationMode.Landscape;
         double targetOrientedW = outOrientation == PageOrientationMode.Landscape ? targetNativeHMm : targetNativeWMm;
         double targetOrientedH = outOrientation == PageOrientationMode.Landscape ? targetNativeWMm : targetNativeHMm;
-        var fitMode = (PageFitMode)FitModeIndex;
+        var fitMode = SelectedFitMode;
+        bool crispDotMatrix = EnhanceDotMatrixCrispness;
         var hwMargins = SelectedPrinter?.Capabilities.DefaultPrintableArea;
 
-        var (srcWMm, srcHMm, cropTopMm) = await Task.Run(() =>
-            PdfDocumentService.ResolveEffectivePageSizeMm(
+        var (srcWMm, srcHMm, cropRegion) = await Task.Run(() =>
+            PdfDocumentService.ResolveEffectivePageRegionMm(
                 _captured.LocalPdfPath,
                 pageIdx,
                 targetOrientedW,
                 targetOrientedH,
-                TrimTrailingBlankArea));
+                TrimTrailingBlankArea,
+                cropAllFourWhiteMargins: fitMode == PageFitMode.TightEdgeToEdge));
 
         var placement = PageLayoutCalculator.ComputePlacement(
             srcWMm,
@@ -581,12 +637,16 @@ public sealed class PrintDialogViewModel : ObservableObject
 
         HasClippingWarning = placement.HasClippingRisk;
         ClippingWarningText = placement.ClippingWarningVi;
-        string cropNote = cropTopMm.HasValue ? " [Đã tự cắt khoảng trắng cuối trang]" : "";
+        string cropNote = cropRegion is null
+            ? ""
+            : (fitMode == PageFitMode.TightEdgeToEdge
+                ? " [Đã cắt sát lề trắng 4 cạnh]"
+                : " [Đã tự cắt khoảng trắng cuối trang]");
         DimensionsSummaryText = $"Nội dung: {srcWMm:0.#}×{srcHMm:0.#} mm{cropNote}  →  Giấy đích: {placement.PaperWidthMm:0.#}×{placement.PaperHeightMm:0.#} mm ({placement.EffectiveScaleRatio * 100:0}%)";
 
         UpdatePreviewDimensions(placement.PaperWidthMm, placement.PaperHeightMm);
 
-        // Render true WYSIWYG sheet bitmap off UI thread (exact position, scale, and margins on physical paper!)
+        // Render true WYSIWYG sheet bitmap off UI thread (exact position, scale, crispness, and margins on physical paper!)
         var (sheetPixels, sheetW, sheetH, sheetStride) = await Task.Run(() =>
         {
             double pxPerMm = Math.Clamp(900.0 / Math.Max(placement.PaperWidthMm, placement.PaperHeightMm), 2.2, 5.0);
@@ -604,8 +664,10 @@ public sealed class PrintDialogViewModel : ObservableObject
                 destPxW,
                 destPxH,
                 rotate90Degrees: placement.RotateSource90Degrees,
-                forPrinting: false,
-                cropTopHeightMm: cropTopMm);
+                forPrinting: crispDotMatrix,
+                cropRegion: cropRegion,
+                enhanceDotMatrixCrispBlack: crispDotMatrix,
+                reinforceVerticalLines360Dpi: false);
 
             int stride = paperPxW * 4;
             byte[] sheet = new byte[stride * paperPxH];
@@ -697,13 +759,15 @@ public sealed class PrintDialogViewModel : ObservableObject
             SelectedBin?.BinId ?? 0,
             SelectedResolution?.DpiX ?? 300,
             SelectedResolution?.DpiY ?? 300,
-            (PageFitMode)FitModeIndex,
+            SelectedFitMode,
             CustomScalePercent,
             CenterOnPage,
             AutoRotate,
             rangeExpr,
             subset,
-            TrimTrailingBlankArea);
+            TrimTrailingBlankArea,
+            EnhanceDotMatrixCrispness,
+            HasExplicitFitModeChoice: true);
 
         var (ok, msg) = await _engine.ConfirmAndEnqueueJobAsync(_captured.JobId, ticket);
         if (!ok)

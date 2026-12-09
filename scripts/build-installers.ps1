@@ -54,19 +54,27 @@ if (Test-Path $serverPub) { Remove-Item $serverPub -Recurse -Force }
 if (Test-Path $clientPub) { Remove-Item $clientPub -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $serverPub, $clientPub, $instOut | Out-Null
 
+function Invoke-DotNetPublishWithRetry {
+    param([string]$ProjectPath, [string]$OutDir, [string]$Label)
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        dotnet publish $ProjectPath -c Release -r win-x64 --self-contained true -o $OutDir --nologo /nr:false -p:UseSharedCompilation=false
+        if ($LASTEXITCODE -eq 0) { return }
+        if ($attempt -lt 3) {
+            Write-Host "   -> Transient file lock during $Label (attempt $attempt/3), retrying in 2s..." -ForegroundColor DarkYellow
+            Start-Sleep -Seconds 2
+        }
+    }
+    throw "dotnet publish $Label failed!"
+}
+
 Write-Host "1/5 Publishing Self-Contained Server v$Version (Service + Desktop)..." -ForegroundColor Cyan
-dotnet publish (Join-Path $root "src\Server.Service\Server.Service.csproj") -c Release -r win-x64 --self-contained true -o $serverPub --nologo
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish Server.Service failed!" }
-dotnet publish (Join-Path $root "src\Server.Desktop\Server.Desktop.csproj") -c Release -r win-x64 --self-contained true -o $serverPub --nologo
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish Server.Desktop failed!" }
+Invoke-DotNetPublishWithRetry (Join-Path $root "src\Server.Service\Server.Service.csproj") $serverPub "Server.Service"
+Invoke-DotNetPublishWithRetry (Join-Path $root "src\Server.Desktop\Server.Desktop.csproj") $serverPub "Server.Desktop"
 
 Write-Host "2/5 Publishing Self-Contained Client v$Version (Service + Desktop + Tray)..." -ForegroundColor Cyan
-dotnet publish (Join-Path $root "src\Client.Service\Client.Service.csproj") -c Release -r win-x64 --self-contained true -o $clientPub --nologo
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish Client.Service failed!" }
-dotnet publish (Join-Path $root "src\Client.Desktop\Client.Desktop.csproj") -c Release -r win-x64 --self-contained true -o $clientPub --nologo
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish Client.Desktop failed!" }
-dotnet publish (Join-Path $root "src\Client.Tray\Client.Tray.csproj")       -c Release -r win-x64 --self-contained true -o $clientPub --nologo
-if ($LASTEXITCODE -ne 0) { throw "dotnet publish Client.Tray failed!" }
+Invoke-DotNetPublishWithRetry (Join-Path $root "src\Client.Service\Client.Service.csproj") $clientPub "Client.Service"
+Invoke-DotNetPublishWithRetry (Join-Path $root "src\Client.Desktop\Client.Desktop.csproj") $clientPub "Client.Desktop"
+Invoke-DotNetPublishWithRetry (Join-Path $root "src\Client.Tray\Client.Tray.csproj")       $clientPub "Client.Tray"
 
 # Locate ISCC.exe (either from NuGet Tools.InnoSetup or global installation)
 $isccCandidates = @(

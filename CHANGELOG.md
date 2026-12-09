@@ -1,5 +1,17 @@
 # LỊCH SỬ THAY ĐỔI (CHANGELOG)
 
+## [1.1.7] — 2026-12-09
+
+### Khắc phục Triệt để Lỗi In Mờ trên Máy in Kim (`EPSON LQ-310`) & Lỗi Lề Lớn / Không Sát Viền trên Máy in Phun (`EPSON L1210 / L3250`)
+- **Chống in mờ trên Máy in Kim 24-pin (`PdfDocumentService` & `Win32GdiPrintEngine`)**:
+  - **Loại bỏ 100% hiện tượng dithering hạt xám thưa (Halftone Checkerboard)**: Khi kết xuất cho máy in kim (`EPSON LQ-310`, `ESC/P2`...), bật cờ `FPDF_RENDER_NO_SMOOTHTEXT | FPDF_RENDER_NO_SMOOTHPATH` kết hợp bộ lọc lượng tử hóa sắc nét `ApplyDotMatrixCrispInkEnhancement` chuyển toàn bộ nét chữ có dấu Tiếng Việt và đường kẻ bảng mảnh màu xám (`lum <= 212`) về **đen đặc tuyệt đối `#000000`**, buộc đầu kim gõ đủ mật độ ruy-băng thay vì rải hạt thưa.
+  - **Tăng cường nét mảnh `1px -> 2px` ở `360 DPI` & Tự động khóa độ phân giải `360 × 180 DPI` (Letter Quality)**: Gia cố các nét dọc `1 pixel` (`0.07 mm`) lên `2 pixel` mà không làm bít lòng chữ nhỏ, đồng thời tự động nâng các cấu hình lưu cũ đang dính mức Nháp (`120×72` / `180×180`) lên chuẩn `360 × 180 DPI`.
+  - Bổ sung tùy chọn **In đậm sắc nét (Chống mờ cho Máy in kim LQ-310 / Hóa đơn)** trên hộp thoại in Client (tự động bật sẵn khi chọn máy in kim và có thể bật cho mọi máy in hóa đơn/laser cần in đậm).
+- **Loại bỏ Cộng dồn 2 Lần Lề & Bổ sung Chế độ In Sát Viền Tối Đa cho Máy in Phun (`PageLayoutCalculator` & `PrintDialogViewModel`)**:
+  - **Mặc định mới `Chuẩn 1:1 theo khổ giấy — Không cộng dồn lề` (`PageFitMode.PhysicalSheetMatch`)**: Ánh xạ trực tiếp tọa độ trang PDF `(0, 0) – (210, 297 mm)` khớp `1:1 (100%)` vào gốc tờ giấy vật lý `(-PHYSICALOFFSETX, -PHYSICALOFFSETY)` giống hệt khi in trực tiếp từ Word/Excel/Acrobat, chấm dứt tình trạng thu nhỏ `94–97%` và cộng dồn lề phần cứng vào lề tài liệu trên `EPSON L1210 / L3250`.
+  - **Chế độ mới `In sát viền tối đa — Tự cắt hết lề trắng 4 cạnh` (`PageFitMode.TightEdgeToEdge`)**: Tự động quét hộp bao nội dung thực (`DetectContentBoundingBoxMm`), cắt bỏ toàn bộ khoảng lề trắng thừa cả 4 phía (trên/dưới/trái/phải) do ứng dụng gốc chèn vào rồi mở rộng sát mép vùng in tối đa của đầu phun (`~2.9 mm` trên khổ thường hoặc **`0.0 mm` tràn viền** khi chọn khổ giấy *Borderless / Không viền*), hiển thị trực quan ngay trên khung Xem trước.
+  - Nâng trần độ phân giải kết xuất GDI lên `720 DPI` giữ nguyên tỷ lệ khung hình chuẩn xác cho máy in phun Epson.
+
 ## [1.1.6] — 2026-12-09
 
 ### Cấu hình Thông minh Tự Ghi nhớ Tài liệu & Chuyển Mặc định Chất lượng/Màu sang Chế độ Bình thường
