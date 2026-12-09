@@ -120,8 +120,8 @@ public static class PdfDocumentService
         // 1. Tight Edge-to-Edge / Borderless mode: strip white margins on all 4 sides so content reaches the very edge!
         if (cropAllFourWhiteMargins)
         {
-            var bbox = DetectContentBoundingBoxMm(pdfPath, pageIndexZeroBased, fullW, fullH, padMm: 0.6);
-            if (bbox is not null && (bbox.WidthMm < fullW - 1.5 || bbox.HeightMm < fullH - 1.5))
+            var bbox = DetectContentBoundingBoxMm(pdfPath, pageIndexZeroBased, fullW, fullH, padMm: 0.15);
+            if (bbox is not null && (bbox.WidthMm < fullW - 1.0 || bbox.HeightMm < fullH - 1.0))
             {
                 return (bbox.WidthMm, bbox.HeightMm, bbox);
             }
@@ -158,7 +158,7 @@ public static class PdfDocumentService
         int pageIndexZeroBased,
         double fullWidthMm,
         double fullHeightMm,
-        double padMm = 0.6)
+        double padMm = 0.15)
     {
         int scanW = Math.Clamp((int)Math.Round(fullWidthMm * 72.0 / 25.4), 120, 900);
         int scanH = Math.Clamp((int)Math.Round(fullHeightMm * 72.0 / 25.4), 120, 1200);
@@ -167,20 +167,36 @@ public static class PdfDocumentService
         int stride = lowRes.StrideBytes;
         byte[] buf = lowRes.BgraPixels;
 
+        bool IsInk(int x, int y)
+        {
+            int px = (y * stride) + (x * 4);
+            return buf[px] < 242 || buf[px + 1] < 242 || buf[px + 2] < 242;
+        }
+
+        // Ignore isolated single-pixel dust specks near page edges so white margins are cropped cleanly right up to real content
         int minX = scanW, minY = scanH, maxX = -1, maxY = -1;
         for (int y = 0; y < scanH; y++)
         {
-            int rowOffset = y * stride;
             for (int x = 0; x < scanW; x++)
             {
-                int px = rowOffset + (x * 4);
-                if (buf[px] < 246 || buf[px + 1] < 246 || buf[px + 2] < 246)
-                {
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
-                }
+                if (!IsInk(x, y))
+                    continue;
+
+                bool hasNeighbor =
+                    (x > 0 && IsInk(x - 1, y)) ||
+                    (x + 1 < scanW && IsInk(x + 1, y)) ||
+                    (y > 0 && IsInk(x, y - 1)) ||
+                    (y + 1 < scanH && IsInk(x, y + 1)) ||
+                    (x > 0 && y > 0 && IsInk(x - 1, y - 1)) ||
+                    (x + 1 < scanW && y + 1 < scanH && IsInk(x + 1, y + 1));
+
+                if (!hasNeighbor)
+                    continue;
+
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
             }
         }
 
@@ -242,8 +258,12 @@ public static class PdfDocumentService
         double? cropTopHeightMm = null,
         PdfCropRegionMm? cropRegion = null,
         bool enhanceDotMatrixCrispBlack = false,
-        bool reinforceVerticalLines360Dpi = false)
+        bool reinforceVerticalLines360Dpi = false,
+        DotMatrixInkDensityMode inkDensityMode = DotMatrixInkDensityMode.NormalOriginal)
     {
+        var effectiveDensity = inkDensityMode != DotMatrixInkDensityMode.NormalOriginal
+            ? inkDensityMode
+            : (enhanceDotMatrixCrispBlack ? DotMatrixInkDensityMode.BoldClear : DotMatrixInkDensityMode.NormalOriginal);
         targetWidthPx = Math.Clamp(targetWidthPx, 32, 7200);
         targetHeightPx = Math.Clamp(targetHeightPx, 32, 7200);
         var fullPath = Path.GetFullPath(pdfPath);
@@ -294,7 +314,7 @@ public static class PdfDocumentService
 
                         int rotationFlag = (!postRotateAfterCrop && rotate90Degrees) ? 1 : 0;
                         int flags = FPDF_ANNOT | (forPrinting ? FPDF_PRINTING : FPDF_LCD_TEXT);
-                        if (enhanceDotMatrixCrispBlack)
+                        if (effectiveDensity != DotMatrixInkDensityMode.NormalOriginal)
                         {
                             flags |= FPDF_RENDER_NO_SMOOTHTEXT | FPDF_RENDER_NO_SMOOTHPATH;
                         }
@@ -326,9 +346,15 @@ public static class PdfDocumentService
                             (pixels, finalW, finalH, finalStride) = RotateBgra90Clockwise(pixels, bmpW, bmpH, stride);
                         }
 
-                        if (enhanceDotMatrixCrispBlack)
+                        if (effectiveDensity != DotMatrixInkDensityMode.NormalOriginal)
                         {
-                            ApplyDotMatrixCrispInkEnhancement(pixels, finalW, finalH, finalStride, reinforceVerticalLines360Dpi);
+                            ApplyDotMatrixDensityEnhancement(
+                                pixels,
+                                finalW,
+                                finalH,
+                                finalStride,
+                                effectiveDensity,
+                                highDpiHorizontal: reinforceVerticalLines360Dpi || finalW >= 1800);
                         }
 
                         return new RenderedPdfBitmap(
@@ -358,7 +384,7 @@ public static class PdfDocumentService
 
     /// <summary>
     /// Eliminates anti-aliased gray pixels so 24-pin impact dot-matrix drivers (e.g. Epson LQ-310 ESC/P2)
-    /// NEVER apply checkerboard halftone dithering, and reinforces 1-pixel thin hairlines for bold ribbon strikes.
+    /// NEVER apply checkerboard halftone dithering, and applies multi-level counter-safe 2D stroke boldening.
     /// </summary>
     public static void ApplyDotMatrixCrispInkEnhancement(
         byte[] bgraPixels,
@@ -367,46 +393,152 @@ public static class PdfDocumentService
         int strideBytes,
         bool reinforceHorizontal1PxStrokes = true)
     {
-        const int inkLuminanceThreshold = 212;
+        ApplyDotMatrixDensityEnhancement(
+            bgraPixels,
+            widthPx,
+            heightPx,
+            strideBytes,
+            reinforceHorizontal1PxStrokes ? DotMatrixInkDensityMode.CrispBlack : DotMatrixInkDensityMode.CrispBlack,
+            highDpiHorizontal: reinforceHorizontal1PxStrokes);
+    }
 
-        // Pass 1: Crisp 1-bit snap (all anti-aliased text stems, diacritics & gray Excel borders -> pure #000000 black)
+    public static void ApplyDotMatrixDensityEnhancement(
+        byte[] bgraPixels,
+        int widthPx,
+        int heightPx,
+        int strideBytes,
+        DotMatrixInkDensityMode mode,
+        bool highDpiHorizontal = true)
+    {
+        if (mode == DotMatrixInkDensityMode.NormalOriginal || widthPx <= 0 || heightPx <= 0)
+            return;
+
+        int inkLuminanceThreshold = mode switch
+        {
+            DotMatrixInkDensityMode.ExtraBoldRibbon => 238,
+            DotMatrixInkDensityMode.BoldClear => 225,
+            _ => 212
+        };
+
+        // Pass 1: Build crisp 1-bit ink mask (1 = pure black ink, 0 = pure white paper)
+        byte[] mask = new byte[widthPx * heightPx];
         for (int y = 0; y < heightPx; y++)
         {
             int row = y * strideBytes;
+            int mRow = y * widthPx;
             for (int x = 0; x < widthPx; x++)
             {
                 int i = row + (x * 4);
                 int lum = (29 * bgraPixels[i] + 150 * bgraPixels[i + 1] + 77 * bgraPixels[i + 2]) >> 8;
-                byte v = lum <= inkLuminanceThreshold ? (byte)0 : (byte)255;
+                mask[mRow + x] = lum <= inkLuminanceThreshold ? (byte)1 : (byte)0;
+            }
+        }
+
+        byte[] outMask = (byte[])mask.Clone();
+
+        // Pass 2: Counter-safe Horizontal Boldening (X-axis)
+        int maxRunX = mode switch
+        {
+            DotMatrixInkDensityMode.ExtraBoldRibbon => highDpiHorizontal ? 5 : 3,
+            DotMatrixInkDensityMode.BoldClear => highDpiHorizontal ? 3 : 2,
+            _ => highDpiHorizontal ? 1 : 0
+        };
+
+        if (maxRunX > 0 && widthPx > 4)
+        {
+            for (int y = 0; y < heightPx; y++)
+            {
+                int mRow = y * widthPx;
+                for (int x = 1; x < widthPx - 1; x++)
+                {
+                    // Right edge of a thin vertical stem/border: mask[x-1]==1, mask[x]==0, mask[x+1]==0 (keeps >=1px white gap!)
+                    if (mask[mRow + x] == 0 && mask[mRow + x - 1] == 1 && mask[mRow + x + 1] == 0)
+                    {
+                        int runLeft = 0;
+                        for (int k = x - 1; k >= 0 && runLeft <= maxRunX; k--)
+                        {
+                            if (mask[mRow + k] == 1) runLeft++;
+                            else break;
+                        }
+
+                        if (runLeft >= 1 && runLeft <= maxRunX)
+                        {
+                            outMask[mRow + x] = 1;
+                        }
+                    }
+
+                    // ExtraBoldRibbon at high horizontal DPI also thickens +1px on the left edge when there is >=3px white space
+                    if (mode == DotMatrixInkDensityMode.ExtraBoldRibbon &&
+                        highDpiHorizontal &&
+                        x >= 2 &&
+                        mask[mRow + x] == 0 &&
+                        mask[mRow + x + 1] == 1 &&
+                        mask[mRow + x - 1] == 0 &&
+                        mask[mRow + x - 2] == 0)
+                    {
+                        int runRight = 0;
+                        for (int k = x + 1; k < widthPx && runRight <= 3; k++)
+                        {
+                            if (mask[mRow + k] == 1) runRight++;
+                            else break;
+                        }
+
+                        if (runRight is >= 1 and <= 3)
+                        {
+                            outMask[mRow + x] = 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pass 3: Counter-safe Vertical Boldening (Y-axis — makes horizontal strokes & table borders fire 2-3 adjacent steel pins!)
+        if (mode is DotMatrixInkDensityMode.BoldClear or DotMatrixInkDensityMode.ExtraBoldRibbon && heightPx > 4)
+        {
+            int maxRunY = mode == DotMatrixInkDensityMode.ExtraBoldRibbon ? 2 : 1;
+            byte[] snapAfterX = (byte[])outMask.Clone();
+
+            for (int y = 1; y < heightPx - 1; y++)
+            {
+                int prevRow = (y - 1) * widthPx;
+                int curRow = y * widthPx;
+                int nextRow = (y + 1) * widthPx;
+
+                for (int x = 0; x < widthPx; x++)
+                {
+                    if (snapAfterX[curRow + x] == 0 &&
+                        snapAfterX[prevRow + x] == 1 &&
+                        snapAfterX[nextRow + x] == 0)
+                    {
+                        int runUp = 0;
+                        for (int ky = y - 1; ky >= 0 && runUp <= maxRunY; ky--)
+                        {
+                            if (snapAfterX[(ky * widthPx) + x] == 1) runUp++;
+                            else break;
+                        }
+
+                        if (runUp >= 1 && runUp <= maxRunY)
+                        {
+                            outMask[curRow + x] = 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pass 4: Commit pure solid #000000 black / #FFFFFF white pixels
+        for (int y = 0; y < heightPx; y++)
+        {
+            int row = y * strideBytes;
+            int mRow = y * widthPx;
+            for (int x = 0; x < widthPx; x++)
+            {
+                int i = row + (x * 4);
+                byte v = outMask[mRow + x] == 1 ? (byte)0 : (byte)255;
                 bgraPixels[i] = v;
                 bgraPixels[i + 1] = v;
                 bgraPixels[i + 2] = v;
                 bgraPixels[i + 3] = 255;
-            }
-        }
-
-        // Pass 2: Reinforce isolated 1-pixel-thin strokes so 360x180 DPI 24-pin printheads fire full-density strikes
-        // without closing up small font counters!
-        if (reinforceHorizontal1PxStrokes && widthPx > 4)
-        {
-            for (int y = 0; y < heightPx; y++)
-            {
-                int row = y * strideBytes;
-                for (int x = 1; x < widthPx - 2; x++)
-                {
-                    int idx = row + (x * 4);
-                    if (bgraPixels[idx] == 0 &&
-                        bgraPixels[idx - 4] == 255 &&
-                        bgraPixels[idx + 4] == 255 &&
-                        bgraPixels[idx + 8] == 255)
-                    {
-                        // Widen isolated 1px vertical stem/border to 2px (only when x+2 is white so adjacent characters never merge!)
-                        bgraPixels[idx + 4] = 0;
-                        bgraPixels[idx + 5] = 0;
-                        bgraPixels[idx + 6] = 0;
-                        x++; // skip the newly darkened pixel
-                    }
-                }
             }
         }
     }

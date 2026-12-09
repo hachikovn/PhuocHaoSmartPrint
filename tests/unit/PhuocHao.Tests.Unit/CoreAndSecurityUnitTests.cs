@@ -344,6 +344,24 @@ public class CoreAndSecurityUnitTests
         Assert.Equal(0, bgra[2 * 4]);
         Assert.Equal(0, bgra[3 * 4]);
         Assert.Equal(255, bgra[4 * 4]);
+
+        // Verify BoldClear (2D thickening) also doubles a 1px horizontal line at y=2 into 2 adjacent pin rows (y=2 and y=3) while keeping y=4 white!
+        int w2 = 6, h2 = 6, stride2 = w2 * 4;
+        byte[] bgra2 = new byte[stride2 * h2];
+        Array.Fill(bgra2, (byte)255);
+        for (int x = 1; x <= 4; x++)
+        {
+            int px = (2 * stride2) + (x * 4);
+            bgra2[px] = 175;
+            bgra2[px + 1] = 175;
+            bgra2[px + 2] = 175;
+        }
+
+        PdfDocumentService.ApplyDotMatrixDensityEnhancement(bgra2, w2, h2, stride2, DotMatrixInkDensityMode.BoldClear, highDpiHorizontal: true);
+        Assert.Equal(255, bgra2[(1 * stride2) + (2 * 4)]);
+        Assert.Equal(0, bgra2[(2 * stride2) + (2 * 4)]);
+        Assert.Equal(0, bgra2[(3 * stride2) + (2 * 4)]);
+        Assert.Equal(255, bgra2[(4 * stride2) + (2 * 4)]);
     }
 
     [Fact]
@@ -399,5 +417,37 @@ public class CoreAndSecurityUnitTests
 
         Assert.Equal(0.0, tightBorderless.DestTopMm, 2);
         Assert.Equal(297.0, tightBorderless.DestHeightMm, 1);
+
+        // 4. StretchFillEdgeToEdge on a cropped Word/PDF text page (158 x 270 mm) eliminates the 20mm side gaps and fills all 4 edges!
+        var stretchFourEdges = PageLayoutCalculator.ComputePlacement(
+            sourceWidthMm: 158.0,
+            sourceHeightMm: 270.0,
+            targetPaperWidthMm: 210.0,
+            targetPaperHeightMm: 297.0,
+            hardwareMargins: epsonL1210A4,
+            outputOrientation: PageOrientationMode.Portrait,
+            fitMode: PageFitMode.StretchFillEdgeToEdge,
+            targetEdgeMarginMm: 0.0);
+
+        Assert.Equal(2.96, stretchFourEdges.DestLeftMm, 2);
+        Assert.Equal(2.96, stretchFourEdges.DestTopMm, 2);
+        Assert.Equal(204.0, stretchFourEdges.DestWidthMm, 1);
+        Assert.Equal(291.0, stretchFourEdges.DestHeightMm, 1);
+
+        // 5. Custom targetEdgeMarginMm = 6.0mm places all 4 edges at exact 6.0mm
+        var custom6Mm = PageLayoutCalculator.ComputePlacement(
+            sourceWidthMm: 158.0,
+            sourceHeightMm: 270.0,
+            targetPaperWidthMm: 210.0,
+            targetPaperHeightMm: 297.0,
+            hardwareMargins: epsonL1210A4,
+            outputOrientation: PageOrientationMode.Portrait,
+            fitMode: PageFitMode.StretchFillEdgeToEdge,
+            targetEdgeMarginMm: 6.0);
+
+        Assert.Equal(6.0, custom6Mm.DestLeftMm, 2);
+        Assert.Equal(6.0, custom6Mm.DestTopMm, 2);
+        Assert.Equal(198.0, custom6Mm.DestWidthMm, 1);
+        Assert.Equal(285.0, custom6Mm.DestHeightMm, 1);
     }
 }

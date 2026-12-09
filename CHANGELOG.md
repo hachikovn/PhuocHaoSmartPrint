@@ -1,5 +1,18 @@
 # LỊCH SỬ THAY ĐỔI (CHANGELOG)
 
+## [1.1.8] — 2026-12-09
+
+### Sửa Lỗi Nút Cập Nhật trên App Server, Bổ sung 4 Mức Độ Đậm Nét In Kim & Chế độ In Sát Mép 4 Cạnh Tối Đa
+- **Khắc phục triệt để lỗi không bấm được nút Cập nhật trên giao diện Server (`Server.Desktop`)**:
+  - Sửa bố cục thanh thông báo cập nhật trong `MainWindow.xaml` sang `<Grid>` 2 cột có tự xuống dòng (`TextWrapping="Wrap"`), chấm dứt tình trạng chuỗi ghi chú bản mới dài đẩy nút **"Tải & Cập nhật ngay"** tràn ra ngoài mép phải cửa sổ.
+  - Khi bấm **"Kiểm tra cập nhật"** (trên thanh công cụ, trong tab *Cấu hình hệ thống* hoặc từ khay hệ thống), nếu có bản mới sẽ bật ngay hộp thoại hỏi xác nhận tải và nâng cấp trực tiếp kèm phần trăm tiến trình, tự động đóng sạch tiến trình quản trị để bộ cài Inno Setup nâng cấp trơn tru.
+- **Tùy chỉnh 4 Mức Độ Đậm Nét In 2 Chiều cho Máy in Kim `EPSON LQ-310` (`DotMatrixInkDensityMode`)**:
+  - Bổ sung hộp chọn **Độ đậm nét in** ngay trên hộp thoại in Client (tự lưu nhớ theo tài liệu): **Bình thường (Gốc)**, **Đậm vừa (Đen đặc 100%)**, **Đậm rõ — Khuyên dùng LQ-310** *(tự động chọn sẵn khi chọn máy in kim)* và **Siêu đậm — Cho ruy-băng nhạt / chữ nhỏ**.
+  - Thuật toán làm dày nét bảo toàn lòng chữ 2 chiều (Counter-Safe 2D Boldening): vừa mở rộng nét dọc ở `360 DPI`, vừa tăng nét kẻ bảng ngang & dấu Tiếng Việt ở `180 DPI` lên **2–3 đầu kim gõ liền nhau**, giúp bản in rõ đậm ngay cả khi băng mực đã nhạt mà không làm bít chữ nhỏ (`e`, `a`, `8`).
+- **Chế độ `In sát mép 4 cạnh tối đa` & Ô chỉnh `Cách mép giấy (mm)` (`PageFitMode.StretchFillEdgeToEdge`)**:
+  - Khử nhiễu điểm bụi biên khi quét hộp nội dung thực (`DetectContentBoundingBoxMm`, đệm `0.15 mm`).
+  - Khắc phục hiện tượng còn dư `~2 cm` lề trái/phải khi in tài liệu Word/PDF do khóa cứng tỷ lệ khung: chế độ **In sát mép 4 cạnh tối đa** tự động mở rộng nội dung đã cắt lề trắng chạm sát cả 4 mép vùng in (`~3 mm` trên khổ thường hoặc `0 mm` khổ không viền, đồng thời tự neo sát mép trên đối với trang chỉ có nửa nội dung), đi kèm ô nhập **`Cách mép giấy (mm)`** tùy ý.
+
 ## [1.1.7] — 2026-12-09
 
 ### Khắc phục Triệt để Lỗi In Mờ trên Máy in Kim (`EPSON LQ-310`) & Lỗi Lề Lớn / Không Sát Viền trên Máy in Phun (`EPSON L1210 / L3250`)

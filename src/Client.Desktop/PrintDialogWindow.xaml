@@ -159,6 +159,11 @@
                             <TextBlock Text="Nhập tỷ lệ (%):" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" />
                             <TextBox Text="{Binding CustomScalePercent, UpdateSourceTrigger=PropertyChanged}" />
                         </DockPanel>
+                        <DockPanel Margin="0,0,0,6" Visibility="{Binding IsEdgeMarginSelected, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Cách mép giấy (mm):" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" FontWeight="Medium" Foreground="#1E40AF" />
+                            <TextBlock DockPanel.Dock="Right" Text="mm (0 = Sát hết cỡ máy in)" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="11.2" Foreground="{StaticResource TextMutedBrush}" />
+                            <TextBox Text="{Binding TargetEdgeMarginMm, UpdateSourceTrigger=PropertyChanged}" HorizontalContentAlignment="Center" />
+                        </DockPanel>
                         <WrapPanel Margin="0,0,0,4">
                             <CheckBox Content="Căn giữa trang" IsChecked="{Binding CenterOnPage}" Margin="0,0,12,2" FontSize="12" />
                             <CheckBox Content="Tự xoay khớp khổ" IsChecked="{Binding AutoRotate}" Margin="0,0,12,2" FontSize="12" />
@@ -166,18 +171,20 @@
                         </WrapPanel>
                         <CheckBox Content="Tự cắt khoảng trắng cuối trang (Hóa đơn 1/2 A4 / Máy in kim)"
                                   IsChecked="{Binding TrimTrailingBlankArea}"
-                                  Margin="0,0,0,4"
+                                  Margin="0,0,0,8"
                                   FontSize="11.8"
                                   Foreground="#1E40AF"
                                   FontWeight="Medium"
                                   ToolTip="Tự động bỏ phần giấy trắng nửa dưới trang A4 để in vừa khít 100% lên giấy đục lỗ 210x148.5mm (LQ-310)" />
-                        <CheckBox Content="In đậm sắc nét (Chống mờ cho Máy in kim LQ-310 / Hóa đơn)"
-                                  IsChecked="{Binding EnhanceDotMatrixCrispness}"
+
+                        <!-- Dot-Matrix & Invoice Boldness / Darkness Control -->
+                        <TextBlock Text="Độ đậm nét in (Máy in kim LQ-310 / Hóa đơn)" FontWeight="SemiBold" FontSize="12.5" Foreground="#15803D" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding InkDensityOptions}"
+                                  SelectedValue="{Binding SelectedInkDensityMode}"
+                                  SelectedValuePath="Mode"
+                                  DisplayMemberPath="DisplayNameVi"
                                   Margin="0,0,0,10"
-                                  FontSize="11.8"
-                                  Foreground="#15803D"
-                                  FontWeight="SemiBold"
-                                  ToolTip="Khử răng cưa xám halftone và tăng cường nét mảnh thành đen đặc 100% giúp đầu kim 24-pin gõ rõ nét, không bị mờ" />
+                                  ToolTip="Tùy chỉnh độ đậm và độ dày nét chữ/khung bảng (tự động chọn 'Đậm rõ' cho máy in kim, chọn 'Siêu đậm' nếu băng mực đã nhạt)" />
 
                         <!-- Page Range -->
                         <TextBlock Text="Phạm vi trang in" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,4" />

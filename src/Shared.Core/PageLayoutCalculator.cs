@@ -30,7 +30,8 @@ public static class PageLayoutCalculator
         PageFitMode fitMode,
         double customScalePercent = 100.0,
         bool centerOnPage = true,
-        bool autoRotate = false)
+        bool autoRotate = false,
+        double targetEdgeMarginMm = 0.0)
     {
         sourceWidthMm = Math.Max(10.0, sourceWidthMm);
         sourceHeightMm = Math.Max(10.0, sourceHeightMm);
@@ -100,6 +101,16 @@ public static class PageLayoutCalculator
         bool fitsPhysicalSheet = effSrcW <= paperW + 2.0 && effSrcH <= paperH + 2.0;
         bool samePhysicalSheet = Math.Abs(effSrcW - paperW) <= 2.5 && Math.Abs(effSrcH - paperH) <= 2.5;
 
+        double hwRightMargin = Math.Max(0.0, paperW - marginLeft - printableW);
+        double hwBottomMargin = Math.Max(0.0, paperH - marginTop - printableH);
+        double userMargin = Math.Clamp(targetEdgeMarginMm, 0.0, 40.0);
+        double edgeLeft = Math.Max(marginLeft, userMargin);
+        double edgeTop = Math.Max(marginTop, userMargin);
+        double edgeRight = Math.Max(hwRightMargin, userMargin);
+        double edgeBottom = Math.Max(hwBottomMargin, userMargin);
+        double edgeBoxW = Math.Max(10.0, paperW - edgeLeft - edgeRight);
+        double edgeBoxH = Math.Max(10.0, paperH - edgeTop - edgeBottom);
+
         double scale;
         double destW;
         double destH;
@@ -151,19 +162,58 @@ public static class PageLayoutCalculator
                 break;
             }
 
+            case PageFitMode.StretchFillEdgeToEdge:
+            {
+                // Expands cropped 4-side content right to all 4 edges (eliminating 2cm side margins on Word/PDF pages!),
+                // while guarding short partial pages (e.g. half-page receipts) against excessive >1.45x vertical distortion.
+                double rawScaleX = edgeBoxW / effSrcW;
+                double rawScaleY = edgeBoxH / effSrcH;
+
+                if (rawScaleY <= rawScaleX * 1.45 && rawScaleX <= rawScaleY * 1.45)
+                {
+                    destW = edgeBoxW;
+                    destH = edgeBoxH;
+                    destLeft = edgeLeft;
+                    destTop = edgeTop;
+                    scale = (rawScaleX + rawScaleY) / 2.0;
+                }
+                else if (rawScaleY > rawScaleX * 1.45)
+                {
+                    // Partial-height content: fill 100% left-to-right and anchor flush to top edge!
+                    destW = edgeBoxW;
+                    double cappedScaleY = Math.Min(rawScaleY, rawScaleX * 1.25);
+                    destH = Math.Min(edgeBoxH, effSrcH * cappedScaleY);
+                    destLeft = edgeLeft;
+                    destTop = edgeTop;
+                    scale = rawScaleX;
+                }
+                else
+                {
+                    // Narrow tall content: fill 100% top-to-bottom
+                    destH = edgeBoxH;
+                    double cappedScaleX = Math.Min(rawScaleX, rawScaleY * 1.25);
+                    destW = Math.Min(edgeBoxW, effSrcW * cappedScaleX);
+                    destTop = edgeTop;
+                    destLeft = centerOnPage ? edgeLeft + (edgeBoxW - destW) / 2.0 : edgeLeft;
+                    scale = rawScaleY;
+                }
+
+                hasClipping = false;
+                break;
+            }
+
             case PageFitMode.TightEdgeToEdge:
             {
-                // Source white margins on all 4 sides were already stripped by ResolveEffectivePageRegionMm;
-                // expand/place right up to the maximum hardware printable edge (0mm on Borderless, ~2.9mm on standard Inkjet).
-                scale = fitRatio;
+                // Proportional 1:1 aspect edge-to-edge (ideal for photos/drawings after 4-side white margin crop).
+                scale = Math.Min(edgeBoxW / effSrcW, edgeBoxH / effSrcH);
                 destW = effSrcW * scale;
                 destH = effSrcH * scale;
-                destLeft = (centerOnPage && destW < printableW)
-                    ? marginLeft + (printableW - destW) / 2.0
-                    : marginLeft;
-                destTop = (centerOnPage && destH < printableH)
-                    ? marginTop + (printableH - destH) / 2.0
-                    : marginTop;
+                destLeft = (centerOnPage && destW < edgeBoxW)
+                    ? edgeLeft + (edgeBoxW - destW) / 2.0
+                    : edgeLeft;
+                destTop = (centerOnPage && destH < edgeBoxH)
+                    ? edgeTop + (edgeBoxH - destH) / 2.0
+                    : edgeTop;
                 hasClipping = false;
                 break;
             }

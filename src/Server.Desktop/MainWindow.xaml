@@ -158,14 +158,29 @@
 
             <!-- Update Notification & Explicit Simulation Mode Banners -->
             <StackPanel Grid.Row="1">
-                <Border Background="#EFF6FF" BorderBrush="#3B82F6" BorderThickness="0,0,0,1" Padding="20,8"
+                <Border Background="#EFF6FF" BorderBrush="#3B82F6" BorderThickness="0,0,0,1" Padding="20,9"
                         Visibility="{Binding HasAvailableUpdate, Converter={StaticResource BoolToVis}}">
-                    <DockPanel LastChildFill="False">
-                        <TextBlock DockPanel.Dock="Left" Text="{Binding UpdateBannerText}" Foreground="#1E3A8A"
-                                   FontWeight="SemiBold" FontSize="12.8" VerticalAlignment="Center" />
-                        <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButtonStyle}" Padding="14,5"
-                                Content="Cập nhật ngay" Command="{Binding InstallAvailableUpdateCommand}" />
-                    </DockPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding UpdateBannerText}"
+                                   Foreground="#1E3A8A"
+                                   FontWeight="SemiBold"
+                                   FontSize="12.6"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,14,0" />
+                        <Button Grid.Column="1"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Padding="16,6"
+                                VerticalAlignment="Center"
+                                Content="{Binding UpdateActionButtonText}"
+                                IsEnabled="{Binding IsNotDownloadingUpdate}"
+                                Command="{Binding InstallAvailableUpdateCommand}" />
+                    </Grid>
                 </Border>
 
                 <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="0,0,0,1" Padding="20,8"
@@ -726,6 +741,27 @@
                                       IsChecked="{Binding HideToTrayOnClose}" FontWeight="Medium" Margin="0,0,0,14" />
 
                             <Separator Margin="0,0,0,14" />
+                            <Border Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="8" Padding="14,11" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock FontWeight="Bold" FontSize="13.5" Foreground="#1E3A8A" Margin="0,0,0,4">
+                                        <Run Text="Cập nhật phần mềm Máy chủ (Phiên bản hiện tại: " /><Run Text="{Binding CurrentVersionDisplay, Mode=OneWay}" /><Run Text=")" />
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding UpdateSettingsStatusText}" FontSize="12" Foreground="#1E40AF" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Style="{StaticResource SecondaryButtonStyle}"
+                                                Content="Kiểm tra phiên bản mới"
+                                                IsEnabled="{Binding IsNotDownloadingUpdate}"
+                                                Command="{Binding CheckForUpdatesCommand}"
+                                                Margin="0,0,10,0" />
+                                        <Button Style="{StaticResource PrimaryButtonStyle}"
+                                                Content="{Binding UpdateActionButtonText}"
+                                                IsEnabled="{Binding IsNotDownloadingUpdate}"
+                                                Visibility="{Binding HasAvailableUpdate, Converter={StaticResource BoolToVis}}"
+                                                Command="{Binding InstallAvailableUpdateCommand}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
                             <CheckBox Content="Bật Chế độ Mô phỏng Giao diện (Simulation Mode - Chỉ dùng để kiểm thử hiển thị UI, tắt trong vận hành thực tế)"
                                       IsChecked="{Binding IsSimulationMode}" FontWeight="SemiBold" Foreground="#B45309" Margin="0,0,0,16" />
 

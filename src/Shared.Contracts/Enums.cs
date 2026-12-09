@@ -4,7 +4,7 @@ public static class BrandConstants
 {
     public const string ProductName = "Phước Hào Smart Print";
     public const string CompanyName = "Công ty TNHH SX-TM Phước Hào";
-    public const string CurrentVersion = "1.1.7";
+    public const string CurrentVersion = "1.1.8";
     public const string AuthorName = "Đỗ Hồng Minh";
     public const string SupportPhone = "0965924444";
     public const string SupportPhoneFormatted = "0965 924 444";
@@ -69,7 +69,16 @@ public enum PageFitMode
     ShrinkOversize = 2,
     CustomScale = 3,
     PhysicalSheetMatch = 4,
-    TightEdgeToEdge = 5
+    TightEdgeToEdge = 5,
+    StretchFillEdgeToEdge = 6
+}
+
+public enum DotMatrixInkDensityMode
+{
+    NormalOriginal = 0,
+    CrispBlack = 1,
+    BoldClear = 2,
+    ExtraBoldRibbon = 3
 }
 
 public enum PageSubsetMode

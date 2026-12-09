@@ -23,7 +23,9 @@ public sealed record PrintTicketDto(
     PageSubsetMode PageSubset = PageSubsetMode.AllPages,
     bool TrimTrailingBlankArea = true,
     bool EnhanceDotMatrixCrispness = false,
-    bool HasExplicitFitModeChoice = false);
+    bool HasExplicitFitModeChoice = false,
+    DotMatrixInkDensityMode InkDensityMode = DotMatrixInkDensityMode.NormalOriginal,
+    double TargetEdgeMarginMm = 0.0);
 
 public sealed record CapturedJobMetadataDto(
     Guid JobId,

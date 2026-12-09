@@ -243,7 +243,8 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
                         DpiY: normalRes?.DpiY ?? 600,
                         FitMode: PageFitMode.PhysicalSheetMatch,
                         EnhanceDotMatrixCrispness: isDotMatrix,
-                        HasExplicitFitModeChoice: true);
+                        HasExplicitFitModeChoice: true,
+                        InkDensityMode: isDotMatrix ? DotMatrixInkDensityMode.BoldClear : DotMatrixInkDensityMode.NormalOriginal);
 
                     var chosenTicket = smartMatch?.Profile.Ticket
                                        ?? LoadLastTicketForPrinter(settings, targetPrinter.Id)
@@ -257,6 +258,9 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
                                 ? PageFitMode.PhysicalSheetMatch
                                 : chosenTicket.FitMode,
                             EnhanceDotMatrixCrispness = chosenTicket.EnhanceDotMatrixCrispness || isDotMatrix,
+                            InkDensityMode = chosenTicket.InkDensityMode != DotMatrixInkDensityMode.NormalOriginal
+                                ? chosenTicket.InkDensityMode
+                                : (isDotMatrix ? DotMatrixInkDensityMode.BoldClear : DotMatrixInkDensityMode.NormalOriginal),
                             HasExplicitFitModeChoice = true
                         };
                     }

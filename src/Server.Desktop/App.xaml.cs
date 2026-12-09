@@ -75,6 +75,12 @@ public partial class App : System.Windows.Application
 
         _apiService = new ServerAdminApiService();
         _viewModel = new ServerMainViewModel(_apiService);
+        _viewModel.RequestFullApplicationExitForUpdate += () =>
+        {
+            _allowTrueExit = true;
+            _mainWindow?.Close();
+            Shutdown();
+        };
 
         InitializeServerTrayIcon();
         EnsureMainWindowCreated();

@@ -1,10 +1,10 @@
 {
-    "version":  "1.1.7",
-    "publishedAtUtc":  "2026-12-09T11:21:10.0250430+00:00",
-    "releaseNotesVi":  "Khắc phục triệt để lỗi in mờ trên máy in kim (EPSON LQ-310: khử hạt xám halftone sang đen đặc 100%, gia cố nét mảnh 360x180 DPI) và lỗi lề lớn trên máy in phun (mặc định Chuẩn 1:1 không cộng dồn lề + chế độ In sát viền tối đa tự cắt lề trắng 4 cạnh).",
-    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.7/PhuocHao-PrintServer-Setup.exe",
-    "serverInstallerSha256":  "fd96e919cc25aaed3ae0ea37121de820fefc6097cc741e0ac4fba1266255bde8",
-    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.7/PhuocHao-PrintClient-Setup.exe",
-    "clientInstallerSha256":  "ebe281e50ceb0610bfa1bb83a24100bfb6bc6cf6f1623a59b7395165fa17b7e1",
-    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.7"
+    "version":  "1.1.8",
+    "publishedAtUtc":  "2026-12-09T12:58:47.9874399+00:00",
+    "releaseNotesVi":  "Sửa lỗi không bấm được nút Cập nhật trên giao diện Server, bổ sung 4 mức chỉnh Độ đậm nét in 2 chiều cho máy in kim (EPSON LQ-310: Đậm vừa / Đậm rõ / Siêu đậm cho ruy-băng nhạt) và chế độ In sát mép 4 cạnh tối đa kèm ô chỉnh Cách mép giấy (mm).",
+    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.8/PhuocHao-PrintServer-Setup.exe",
+    "serverInstallerSha256":  "401785b3642e8a78da16ca2f9bb7f576ad501074f022c7fd3511306ea72f1258",
+    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.8/PhuocHao-PrintClient-Setup.exe",
+    "clientInstallerSha256":  "25c43f200f1a5235f4f38f5742a5d46d5274794eefc2474f48f22184622c3ff2",
+    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.8"
 }

@@ -46,8 +46,13 @@ public sealed class ServerMainViewModel : ObservableObject
     private bool _isAcceptingJobs = true;
 
     private bool _hasAvailableUpdate;
+    private bool _isDownloadingUpdate;
     private string _updateBannerText = "";
+    private string _updateActionButtonText = "Tải & Cập nhật ngay";
+    private string _updateSettingsStatusText = "Nhấn 'Kiểm tra cập nhật' để kiểm tra phiên bản Server mới nhất từ GitHub.";
     private UpdateCheckResultDto? _latestUpdateInfo;
+
+    public event Action? RequestFullApplicationExitForUpdate;
 
     private int _totalPrintersCount;
     private int _readyPrintersCount;
@@ -153,7 +158,10 @@ public sealed class ServerMainViewModel : ObservableObject
     public string PrimaryEndpointDisplay { get => _primaryEndpointDisplay; set => SetProperty(ref _primaryEndpointDisplay, value); }
     public string HostEndpointDisplay { get => _hostEndpointDisplay; set => SetProperty(ref _hostEndpointDisplay, value); }
     public bool HasAvailableUpdate { get => _hasAvailableUpdate; set => SetProperty(ref _hasAvailableUpdate, value); }
+    public bool IsNotDownloadingUpdate => !_isDownloadingUpdate;
     public string UpdateBannerText { get => _updateBannerText; set => SetProperty(ref _updateBannerText, value); }
+    public string UpdateActionButtonText { get => _updateActionButtonText; set => SetProperty(ref _updateActionButtonText, value); }
+    public string UpdateSettingsStatusText { get => _updateSettingsStatusText; set => SetProperty(ref _updateSettingsStatusText, value); }
 
     public bool ServiceConnected { get => _serviceConnected; set => SetProperty(ref _serviceConnected, value); }
     public string StatusBannerText { get => _statusBannerText; set => SetProperty(ref _statusBannerText, value); }
@@ -888,39 +896,102 @@ public sealed class ServerMainViewModel : ObservableObject
 
     private async Task CheckUpdatesAsync(bool showUpToDatePopup)
     {
+        if (_isDownloadingUpdate)
+            return;
+
+        UpdateSettingsStatusText = "Đang kiểm tra phiên bản mới từ GitHub Releases...";
         var res = await AppUpdateService.CheckForUpdatesAsync(isServerRole: true);
         _latestUpdateInfo = res;
         HasAvailableUpdate = res.HasUpdate;
         if (res.HasUpdate)
         {
             UpdateBannerText = $"Đã có phiên bản mới v{res.LatestVersion} (Hiện tại: v{res.CurrentVersion}) — {res.ReleaseNotesVi}";
+            UpdateSettingsStatusText = $"Đã có bản mới v{res.LatestVersion}: {res.ReleaseNotesVi}";
+
+            if (showUpToDatePopup)
+            {
+                var confirm = MessageBox.Show(
+                    $"Đã có phiên bản mới Phước Hào Print Server v{res.LatestVersion} (Phiên bản hiện tại: v{res.CurrentVersion}).\n\n" +
+                    $"Nội dung nâng cấp:\n{res.ReleaseNotesVi}\n\n" +
+                    "Bạn có muốn tự động tải về và cài đặt cập nhật ngay bây giờ không? (Toàn bộ cấu hình máy in và kết nối Client được giữ nguyên)",
+                    $"Cập nhật Phước Hào Print Server v{res.LatestVersion}",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Information);
+
+                if (confirm == MessageBoxResult.Yes)
+                {
+                    await DownloadAndInstallServerUpdateAsync();
+                }
+            }
         }
-        else if (showUpToDatePopup)
+        else
         {
-            MessageBox.Show(
-                $"Bạn đang sử dụng phiên bản mới nhất (v{res.CurrentVersion}).",
-                "Kiểm tra cập nhật",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+            UpdateSettingsStatusText = $"Bạn đang sử dụng phiên bản Server mới nhất (v{res.CurrentVersion}).";
+            if (showUpToDatePopup)
+            {
+                MessageBox.Show(
+                    $"Bạn đang sử dụng phiên bản Phước Hào Print Server mới nhất (v{res.CurrentVersion}).",
+                    "Kiểm tra cập nhật",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
         }
     }
 
     private async Task DownloadAndInstallServerUpdateAsync()
     {
-        if (_latestUpdateInfo is null || !_latestUpdateInfo.HasUpdate)
+        if (_isDownloadingUpdate)
             return;
 
-        UpdateBannerText = $"Đang tải bản cập nhật v{_latestUpdateInfo.LatestVersion}... Vui lòng chờ giây lát.";
-        var progress = new Progress<int>(pct =>
+        if (_latestUpdateInfo is null || !_latestUpdateInfo.HasUpdate)
         {
-            UpdateBannerText = $"Đang tải gói nâng cấp Server v{_latestUpdateInfo.LatestVersion}: {pct}%";
-        });
+            var fresh = await AppUpdateService.CheckForUpdatesAsync(isServerRole: true);
+            _latestUpdateInfo = fresh;
+            HasAvailableUpdate = fresh.HasUpdate;
+            if (!fresh.HasUpdate)
+            {
+                MessageBox.Show(
+                    $"Bạn đang sử dụng phiên bản Server mới nhất (v{fresh.CurrentVersion}).",
+                    "Cập nhật phần mềm",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+        }
 
-        var (launched, msg) = await AppUpdateService.DownloadAndLaunchUpdateAsync(_latestUpdateInfo, percentProgress: progress);
-        if (!launched)
+        _isDownloadingUpdate = true;
+        OnPropertyChanged(nameof(IsNotDownloadingUpdate));
+        UpdateActionButtonText = "Đang tải...";
+        UpdateBannerText = $"Đang tải gói nâng cấp Server v{_latestUpdateInfo.LatestVersion}... Vui lòng chờ giây lát.";
+        UpdateSettingsStatusText = UpdateBannerText;
+
+        try
         {
-            MessageBox.Show(msg, "Cập nhật phần mềm", MessageBoxButton.OK, MessageBoxImage.Information);
-            UpdateBannerText = $"Bản cập nhật v{_latestUpdateInfo.LatestVersion} sẵn sàng.";
+            var progress = new Progress<int>(pct =>
+            {
+                UpdateActionButtonText = $"Đang tải... {pct}%";
+                UpdateBannerText = $"Đang tải gói nâng cấp Server v{_latestUpdateInfo.LatestVersion} ({pct}%)...";
+                UpdateSettingsStatusText = UpdateBannerText;
+            });
+
+            var (launched, msg) = await AppUpdateService.DownloadAndLaunchUpdateAsync(_latestUpdateInfo, percentProgress: progress);
+            UpdateSettingsStatusText = msg;
+
+            if (launched)
+            {
+                RequestFullApplicationExitForUpdate?.Invoke();
+            }
+            else
+            {
+                MessageBox.Show(msg, "Cập nhật phần mềm", MessageBoxButton.OK, MessageBoxImage.Information);
+                UpdateBannerText = $"Đã có phiên bản mới v{_latestUpdateInfo.LatestVersion} (Hiện tại: v{_latestUpdateInfo.CurrentVersion}) — {_latestUpdateInfo.ReleaseNotesVi}";
+            }
+        }
+        finally
+        {
+            _isDownloadingUpdate = false;
+            OnPropertyChanged(nameof(IsNotDownloadingUpdate));
+            UpdateActionButtonText = "Tải & Cập nhật ngay";
         }
     }
 }

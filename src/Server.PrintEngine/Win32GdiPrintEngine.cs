@@ -588,7 +588,12 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     $"{systemPrinterName} {driverName}",
                     caps.SupportsColor,
                     maxCapDpiY);
-                bool enhanceCrispInk = ticket.EnhanceDotMatrixCrispness || (!ticket.HasExplicitFitModeChoice && isDotMatrixHardware);
+                DotMatrixInkDensityMode effectiveDensity = ticket.InkDensityMode != DotMatrixInkDensityMode.NormalOriginal
+                    ? ticket.InkDensityMode
+                    : (ticket.EnhanceDotMatrixCrispness || (!ticket.HasExplicitFitModeChoice && isDotMatrixHardware)
+                        ? DotMatrixInkDensityMode.BoldClear
+                        : DotMatrixInkDensityMode.NormalOriginal);
+                bool enhanceCrispInk = effectiveDensity != DotMatrixInkDensityMode.NormalOriginal;
 
                 ApplyTicketToDevMode(
                     pDevMode,
@@ -641,8 +646,8 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                 }
 
                 _logger.Information(
-                    "[PRINT-FORM] Printer='{Printer}', PaperId={PaperId}, FitMode={FitMode}, CrispInk={CrispInk}, Requested=({ReqW:0.#}x{ReqH:0.#}mm, {Orient}), ActualHdc=({DcW:0.#}x{DcH:0.#}mm, Printable={PrW:0.#}x{PrH:0.#}mm)",
-                    systemPrinterName, ticket.PaperId, ticket.FitMode, enhanceCrispInk, expectedDcW, expectedDcH, ticket.Orientation,
+                    "[PRINT-FORM] Printer='{Printer}', PaperId={PaperId}, FitMode={FitMode}, EdgeMargin={EdgeMargin:0.#}mm, Density={Density}, Requested=({ReqW:0.#}x{ReqH:0.#}mm, {Orient}), ActualHdc=({DcW:0.#}x{DcH:0.#}mm, Printable={PrW:0.#}x{PrH:0.#}mm)",
+                    systemPrinterName, ticket.PaperId, ticket.FitMode, ticket.TargetEdgeMarginMm, effectiveDensity, expectedDcW, expectedDcH, ticket.Orientation,
                     dcArea.PhysicalWidthMm, dcArea.PhysicalHeightMm, dcArea.PrintableWidthMm, dcArea.PrintableHeightMm);
                 int dpiX = Math.Clamp(GetDeviceCaps(hdc, LOGPIXELSX), 72, 720);
                 int dpiY = Math.Clamp(GetDeviceCaps(hdc, LOGPIXELSY), 72, 720);
@@ -707,13 +712,14 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     double targetOrientedW = ticket.Orientation == PageOrientationMode.Landscape ? targetNativeH : targetNativeW;
                     double targetOrientedH = ticket.Orientation == PageOrientationMode.Landscape ? targetNativeW : targetNativeH;
 
+                    bool cropFourMargins = ticket.FitMode is PageFitMode.TightEdgeToEdge or PageFitMode.StretchFillEdgeToEdge;
                     var (srcWMm, srcHMm, cropRegion) = PdfDocumentService.ResolveEffectivePageRegionMm(
                         pdfFilePath,
                         pageIndex,
                         targetOrientedW,
                         targetOrientedH,
                         ticket.TrimTrailingBlankArea,
-                        cropAllFourWhiteMargins: ticket.FitMode == PageFitMode.TightEdgeToEdge);
+                        cropAllFourWhiteMargins: cropFourMargins);
 
                     var placement = PageLayoutCalculator.ComputePlacement(
                         srcWMm,
@@ -725,7 +731,8 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                         ticket.FitMode,
                         ticket.CustomScalePercent,
                         ticket.CenterOnPage,
-                        ticket.AutoRotate);
+                        ticket.AutoRotate,
+                        ticket.TargetEdgeMarginMm);
 
                     // Convert mm placement on physical sheet into GDI Printable-Origin device pixels
                     int destX = (int)Math.Round(placement.DestLeftMm * hwDpiX / 25.4) - dcOffX;
@@ -757,7 +764,8 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                         forPrinting: true,
                         cropRegion: cropRegion,
                         enhanceDotMatrixCrispBlack: enhanceCrispInk,
-                        reinforceVerticalLines360Dpi: enhanceCrispInk && renderDpiX >= 240);
+                        reinforceVerticalLines360Dpi: enhanceCrispInk && renderDpiX >= 240,
+                        inkDensityMode: effectiveDensity);
 
                     if (StartPage(hdc) <= 0)
                     {
