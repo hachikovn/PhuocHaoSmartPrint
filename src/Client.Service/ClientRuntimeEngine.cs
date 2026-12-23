@@ -83,23 +83,9 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
         {
             await db.Database.EnsureCreatedAsync(ct);
             await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;", ct);
-            try
-            {
-                await db.Database.ExecuteSqlRawAsync("ALTER TABLE Settings ADD COLUMN PairedServerHostName TEXT;", ct);
-            }
-            catch { }
-            try
-            {
-                await db.Database.ExecuteSqlRawAsync("ALTER TABLE Settings ADD COLUMN EnableSmartDocumentMemory INTEGER NOT NULL DEFAULT 1;", ct);
-            }
-            catch { }
-            try
-            {
-                await db.Database.ExecuteSqlRawAsync("ALTER TABLE Settings ADD COLUMN DocumentSmartProfilesJson TEXT NOT NULL DEFAULT '[]';", ct);
-            }
-            catch { }
+            await EnsureSettingsSchemaColumnsAsync(db, ct);
 
-            var settings = await db.Settings.FirstOrDefaultAsync(ct);
+            var settings = await db.Settings.OrderBy(x => x.Id).FirstOrDefaultAsync(ct);
             if (settings is null)
             {
                 DeviceId = DeviceIdentityProvider.GetOrCreateDeviceId(DataRoot);
@@ -119,6 +105,10 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
             {
                 DeviceId = settings.DeviceId;
             }
+
+            await TryMigrateLegacyLocalAppDataPairingIfNeededAsync(db, settings, ct);
+            await ResolveAndHealAccessTokenAsync(db, settings, saveBackfillIfNeeded: true, ct);
+            ApplyWindowsStartupShortcut(settings.StartWithWindows);
 
             // Recover any interrupted Uploading jobs back to PendingUpload (Idempotent retry safe!)
             var stuckUploads = await db.LocalJobs.Where(j => j.Status == PrintJobStatus.Uploading).ToListAsync(ct);
@@ -397,10 +387,11 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
         }
 
         DpapiSecretStore.SaveMachineSecret(_tokenSecretPath, pairRes.AccessToken);
+        var protectedBackupToken = DpapiSecretStore.ProtectMachineString(pairRes.AccessToken);
 
         await using (var db = await _dbFactory.CreateDbContextAsync(ct))
         {
-            var s = await db.Settings.FirstAsync(ct);
+            var s = await db.Settings.OrderBy(x => x.Id).FirstAsync(ct);
             s.PairedClientId = pairRes.ClientId;
             s.PairedServerId = pairRes.ServerId ?? info.ServerId;
             s.PairedServerName = pairRes.ServerName ?? info.ServerName;
@@ -408,6 +399,7 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
                 s.PairedServerHostName = info.ServerHostName;
             s.ServerBaseUrl = baseUrl;
             s.ServerCertThumbprintSha256 = pairRes.ServerCertThumbprintSha256 ?? certThumbprint;
+            s.ProtectedAccessToken = protectedBackupToken;
             s.UpdatedAtUtc = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
         }
@@ -434,9 +426,8 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
     private async Task RebuildApiClientIfPairedAsync(CancellationToken ct)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var s = await db.Settings.AsNoTracking().FirstAsync(ct);
-        var token = DpapiSecretStore.LoadMachineSecret(_tokenSecretPath)
-                    ?? DpapiSecretStore.LoadSecret(_tokenSecretPath);
+        var s = await db.Settings.OrderBy(x => x.Id).FirstAsync(ct);
+        var token = await ResolveAndHealAccessTokenAsync(db, s, saveBackfillIfNeeded: true, ct);
 
         _apiClient?.Dispose();
         _apiClient = null;
@@ -528,9 +519,8 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
     public async Task<bool> TryConnectOrRediscoverAsync(CancellationToken ct = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct);
-        var s = await db.Settings.FirstAsync(ct);
-        var token = DpapiSecretStore.LoadMachineSecret(_tokenSecretPath)
-                    ?? DpapiSecretStore.LoadSecret(_tokenSecretPath);
+        var s = await db.Settings.OrderBy(x => x.Id).FirstAsync(ct);
+        var token = await ResolveAndHealAccessTokenAsync(db, s, saveBackfillIfNeeded: true, ct);
 
         if (string.IsNullOrWhiteSpace(s.PairedServerId) || string.IsNullOrWhiteSpace(token))
         {
@@ -540,58 +530,45 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
 
         int pendingOffline = await db.LocalJobs.CountAsync(j => j.Status == PrintJobStatus.PendingUpload, ct);
 
-        if (_apiClient is not null)
+        if (_apiClient is null && !string.IsNullOrWhiteSpace(s.ServerBaseUrl) && !string.IsNullOrWhiteSpace(s.ServerCertThumbprintSha256))
         {
-            try
+            await RebuildApiClientIfPairedAsync(ct);
+        }
+
+        if (await TrySendHeartbeatOnceAsync(s.ServerBaseUrl, pendingOffline, ct))
+        {
+            return true;
+        }
+
+        UpdateConnectionState(false, TrayStatusState.WarningOrConnecting, "Mất kết nối máy chủ — đang tự động đồng bộ & tìm lại qua LAN...");
+
+        string? verifiedUrl = null;
+        string? verifiedThumb = null;
+        ServerInfoDto? verifiedInfo = null;
+        string? newHostLabel = null;
+
+        // Layer 0: Re-probe current ServerBaseUrl first (handles Server TLS certificate renewal/rotation across upgrades at the same IP!)
+        if (!string.IsNullOrWhiteSpace(s.ServerBaseUrl))
+        {
+            var (okCurrent, thumbCurrent, infoCurrent) = await PinnedServerHttpClient.VerifyPairedServerOrRebindCertAsync(
+                s.ServerBaseUrl,
+                DeviceId,
+                s.PairedServerId,
+                s.ServerCertThumbprintSha256,
+                token,
+                ct);
+
+            if (okCurrent && !string.IsNullOrWhiteSpace(thumbCurrent))
             {
-                var hbReq = new ClientHeartbeatRequest(
-                    DeviceId,
-                    Environment.MachineName,
-                    Environment.UserName,
-                    Environment.OSVersion.VersionString,
-                    BrandConstants.CurrentVersion,
-                    NetworkAddressHelper.GetLocalIPv4Addresses().FirstOrDefault() ?? "127.0.0.1",
-                    pendingOffline);
-
-                using var resp = await _apiClient.RawClient.PostAsJsonAsync("api/v1/clients/heartbeat", hbReq, ct);
-                if (resp.IsSuccessStatusCode)
-                {
-                    var hb = await resp.Content.ReadFromJsonAsync<ClientHeartbeatResponse>(cancellationToken: ct);
-                    if (hb is { Accepted: true, IsAuthorized: true })
-                    {
-                        if (_hubConnection is { State: HubConnectionState.Disconnected })
-                        {
-                            try { await _hubConnection.StartAsync(ct); } catch { }
-                        }
-
-                        var hostLabel = new Uri(s.ServerBaseUrl!).Host;
-                        UpdateConnectionState(true, TrayStatusState.Connected, $"Đã kết nối máy chủ ({hostLabel})");
-
-                        if (pendingOffline > 0)
-                            _uploadSignal.Release();
-
-                        return true;
-                    }
-                }
-                else if ((int)resp.StatusCode is 401 or 403)
-                {
-                    UpdateConnectionState(false, TrayStatusState.DisconnectedOrError, "Token không hợp lệ hoặc đã bị thu hồi quyền");
-                    return false;
-                }
-            }
-            catch
-            {
-                // Server might be offline or changed IP -> attempt UDP LAN re-discovery if enabled!
+                verifiedUrl = s.ServerBaseUrl;
+                verifiedThumb = thumbCurrent;
+                verifiedInfo = infoCurrent;
+                newHostLabel = Uri.TryCreate(s.ServerBaseUrl, UriKind.Absolute, out var u) ? u.Host : s.ServerBaseUrl;
             }
         }
 
-        UpdateConnectionState(false, TrayStatusState.WarningOrConnecting, "Mất kết nối máy chủ — đang tự động tìm lại qua LAN...");
-
-        if (s.AutoDiscoverLan && !string.IsNullOrWhiteSpace(s.PairedServerId) && !string.IsNullOrWhiteSpace(s.ServerCertThumbprintSha256))
+        if (s.AutoDiscoverLan && string.IsNullOrWhiteSpace(verifiedUrl))
         {
-            string? newVerifiedUrl = null;
-            string? newHostLabel = null;
-
             // Layer 1: Resolve by Windows Hostname / mDNS / NetBIOS (immune to DHCP IP changes!)
             if (!string.IsNullOrWhiteSpace(s.PairedServerHostName))
             {
@@ -600,48 +577,102 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
                     port = oldUri.Port;
 
                 var hostUrl = $"https://{s.PairedServerHostName}:{port}";
-                var (okHost, hostThumb, hostInfo, _) = await PinnedServerHttpClient.ProbeServerForPairingAsync(hostUrl, ct);
-                if (okHost &&
-                    hostInfo is not null &&
-                    string.Equals(hostInfo.ServerId, s.PairedServerId, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(hostThumb, s.ServerCertThumbprintSha256, StringComparison.OrdinalIgnoreCase))
+                var (okHost, hostThumb, hostInfo) = await PinnedServerHttpClient.VerifyPairedServerOrRebindCertAsync(
+                    hostUrl,
+                    DeviceId,
+                    s.PairedServerId,
+                    s.ServerCertThumbprintSha256,
+                    token,
+                    ct);
+
+                if (okHost && hostInfo is not null && !string.IsNullOrWhiteSpace(hostThumb))
                 {
-                    newVerifiedUrl = hostInfo.LocalIpAddresses.Count > 0
-                        ? $"https://{hostInfo.LocalIpAddresses[0]}:{hostInfo.HttpsPort}"
-                        : hostUrl;
-                    newHostLabel = hostInfo.LocalIpAddresses.FirstOrDefault() ?? s.PairedServerHostName;
+                    // Prefer a verified reachable physical LAN IPv4 from hostInfo if directly reachable; otherwise keep the working hostUrl!
+                    verifiedUrl = hostUrl;
+                    verifiedThumb = hostThumb;
+                    verifiedInfo = hostInfo;
+                    newHostLabel = s.PairedServerHostName;
+
+                    foreach (var candidateIp in hostInfo.LocalIpAddresses.Take(3))
+                    {
+                        var ipUrl = $"https://{candidateIp}:{hostInfo.HttpsPort}";
+                        var (okIp, ipThumb, _) = await PinnedServerHttpClient.VerifyPairedServerOrRebindCertAsync(
+                            ipUrl,
+                            DeviceId,
+                            s.PairedServerId,
+                            hostThumb,
+                            token,
+                            ct);
+                        if (okIp && !string.IsNullOrWhiteSpace(ipThumb))
+                        {
+                            verifiedUrl = ipUrl;
+                            verifiedThumb = ipThumb;
+                            newHostLabel = candidateIp;
+                            break;
+                        }
+                    }
                 }
             }
 
-            // Layer 2 & Layer 3: UDP Broadcast Discovery + Parallel /24 TCP 5443 Scan with strict ServerId + Cert Thumbprint verification!
-            if (string.IsNullOrWhiteSpace(newVerifiedUrl))
+            // Layer 2 & Layer 3: UDP Broadcast Discovery + Parallel /24 TCP 5443 Scan with ServerId + Mutual HMAC Cert Verification!
+            if (string.IsNullOrWhiteSpace(verifiedUrl))
             {
                 var found = await UdpDiscoveryLocator.DiscoverServersAsync(
                     DeviceId,
                     expectedServerId: s.PairedServerId,
-                    expectedCertThumbprint: s.ServerCertThumbprintSha256,
+                    expectedCertThumbprint: null,
                     timeout: TimeSpan.FromMilliseconds(1800),
                     ct: ct);
 
-                var matched = found.FirstOrDefault();
-                if (matched is not null)
+                foreach (var candidate in found)
                 {
-                    newVerifiedUrl = matched.BaseHttpsUrl;
-                    newHostLabel = matched.HostOrIp;
+                    var (okCand, candThumb, candInfo) = await PinnedServerHttpClient.VerifyPairedServerOrRebindCertAsync(
+                        candidate.BaseHttpsUrl,
+                        DeviceId,
+                        s.PairedServerId,
+                        s.ServerCertThumbprintSha256,
+                        token,
+                        ct);
+
+                    if (okCand && !string.IsNullOrWhiteSpace(candThumb))
+                    {
+                        verifiedUrl = candidate.BaseHttpsUrl;
+                        verifiedThumb = candThumb;
+                        verifiedInfo = candInfo;
+                        newHostLabel = candidate.HostOrIp;
+                        break;
+                    }
                 }
             }
+        }
 
-            if (!string.IsNullOrWhiteSpace(newVerifiedUrl) &&
-                !string.Equals(newVerifiedUrl, s.ServerBaseUrl, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(verifiedUrl) && !string.IsNullOrWhiteSpace(verifiedThumb))
+        {
+            bool urlChanged = !string.Equals(verifiedUrl, s.ServerBaseUrl, StringComparison.OrdinalIgnoreCase);
+            bool thumbChanged = !string.Equals(verifiedThumb, s.ServerCertThumbprintSha256, StringComparison.OrdinalIgnoreCase);
+
+            if (urlChanged || thumbChanged || (!string.IsNullOrWhiteSpace(verifiedInfo?.ServerHostName) && string.IsNullOrWhiteSpace(s.PairedServerHostName)))
             {
-                _logger.Information("Phát hiện máy chủ đã đổi sang địa chỉ IP mới: {NewUrl}. Tự động cập nhật & kết nối lại!", newVerifiedUrl);
-                s.ServerBaseUrl = newVerifiedUrl;
+                _logger.Information(
+                    "Đã tự động đồng bộ thông tin kết nối Máy chủ (Url={Url}, UrlChanged={UrlChanged}, CertRebound={CertRebound}).",
+                    verifiedUrl, urlChanged, thumbChanged);
+                s.ServerBaseUrl = verifiedUrl;
+                s.ServerCertThumbprintSha256 = verifiedThumb;
+                if (!string.IsNullOrWhiteSpace(verifiedInfo?.ServerName))
+                    s.PairedServerName = verifiedInfo.ServerName;
+                if (!string.IsNullOrWhiteSpace(verifiedInfo?.ServerHostName))
+                    s.PairedServerHostName = verifiedInfo.ServerHostName;
                 s.UpdatedAtUtc = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(ct);
+            }
 
-                await RebuildApiClientIfPairedAsync(ct);
-                RaiseToast("Đã tự động cập nhật IP mới của Máy chủ", $"Kết nối thành công tới địa chỉ mới: {newHostLabel}", DiagnosticSeverity.Info);
-                _uploadSignal.Release();
+            await RebuildApiClientIfPairedAsync(ct);
+            if (await TrySendHeartbeatOnceAsync(s.ServerBaseUrl, pendingOffline, ct))
+            {
+                if (urlChanged)
+                {
+                    RaiseToast("Đã tự động cập nhật IP mới của Máy chủ", $"Kết nối thành công tới địa chỉ mới: {newHostLabel}", DiagnosticSeverity.Info);
+                }
                 return true;
             }
         }
@@ -650,6 +681,57 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
             false,
             pendingOffline > 0 ? TrayStatusState.WarningOrConnecting : TrayStatusState.DisconnectedOrError,
             pendingOffline > 0 ? $"Máy chủ Offline (Đang giữ {pendingOffline} lệnh chờ gửi)" : "Mất kết nối máy chủ Print Server");
+
+        return false;
+    }
+
+    private async Task<bool> TrySendHeartbeatOnceAsync(string? serverBaseUrl, int pendingOffline, CancellationToken ct)
+    {
+        if (_apiClient is null)
+            return false;
+
+        try
+        {
+            var hbReq = new ClientHeartbeatRequest(
+                DeviceId,
+                Environment.MachineName,
+                Environment.UserName,
+                Environment.OSVersion.VersionString,
+                BrandConstants.CurrentVersion,
+                NetworkAddressHelper.GetLocalIPv4Addresses().FirstOrDefault() ?? "127.0.0.1",
+                pendingOffline);
+
+            using var resp = await _apiClient.RawClient.PostAsJsonAsync("api/v1/clients/heartbeat", hbReq, ct);
+            if (resp.IsSuccessStatusCode)
+            {
+                var hb = await resp.Content.ReadFromJsonAsync<ClientHeartbeatResponse>(cancellationToken: ct);
+                if (hb is { Accepted: true, IsAuthorized: true })
+                {
+                    if (_hubConnection is { State: HubConnectionState.Disconnected })
+                    {
+                        try { await _hubConnection.StartAsync(ct); } catch { }
+                    }
+
+                    var hostLabel = !string.IsNullOrWhiteSpace(serverBaseUrl) && Uri.TryCreate(serverBaseUrl, UriKind.Absolute, out var u)
+                        ? u.Host
+                        : "LAN";
+                    UpdateConnectionState(true, TrayStatusState.Connected, $"Đã kết nối máy chủ ({hostLabel})");
+
+                    if (pendingOffline > 0)
+                        _uploadSignal.Release();
+
+                    return true;
+                }
+            }
+            else if ((int)resp.StatusCode is 401 or 403)
+            {
+                UpdateConnectionState(false, TrayStatusState.DisconnectedOrError, "Token không hợp lệ hoặc đã bị thu hồi quyền");
+            }
+        }
+        catch
+        {
+            // Handled by caller fallback / auto-rediscovery
+        }
 
         return false;
     }
@@ -1235,23 +1317,182 @@ public sealed class ClientRuntimeEngine : IAsyncDisposable
         settings.PerPrinterLastTicketsJson = JsonSerializer.Serialize(dict);
     }
 
+    private static async Task EnsureSettingsSchemaColumnsAsync(ClientDbContext db, CancellationToken ct)
+    {
+        var existingCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var conn = db.Database.GetDbConnection();
+        bool openedHere = conn.State != System.Data.ConnectionState.Open;
+        if (openedHere)
+            await conn.OpenAsync(ct);
+
+        try
+        {
+            await using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "PRAGMA table_info(Settings);";
+                await using var reader = await cmd.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    if (reader.FieldCount > 1 && !reader.IsDBNull(1))
+                        existingCols.Add(reader.GetString(1));
+                }
+            }
+
+            var migrations = new (string Column, string Sql)[]
+            {
+                ("PairedServerHostName", "ALTER TABLE Settings ADD COLUMN PairedServerHostName TEXT;"),
+                ("EnableSmartDocumentMemory", "ALTER TABLE Settings ADD COLUMN EnableSmartDocumentMemory INTEGER NOT NULL DEFAULT 1;"),
+                ("DocumentSmartProfilesJson", "ALTER TABLE Settings ADD COLUMN DocumentSmartProfilesJson TEXT NOT NULL DEFAULT '[]';"),
+                ("ProtectedAccessToken", "ALTER TABLE Settings ADD COLUMN ProtectedAccessToken TEXT;")
+            };
+
+            foreach (var (col, sql) in migrations)
+            {
+                if (!existingCols.Contains(col))
+                {
+                    await using var alterCmd = conn.CreateCommand();
+                    alterCmd.CommandText = sql;
+                    await alterCmd.ExecuteNonQueryAsync(ct);
+                }
+            }
+        }
+        finally
+        {
+            if (openedHere)
+                await conn.CloseAsync();
+        }
+    }
+
+    private async Task<string?> ResolveAndHealAccessTokenAsync(
+        ClientDbContext db,
+        ClientSettingsEntity s,
+        bool saveBackfillIfNeeded,
+        CancellationToken ct)
+    {
+        var token = DpapiSecretStore.LoadMachineSecret(_tokenSecretPath)
+                    ?? DpapiSecretStore.LoadSecret(_tokenSecretPath);
+
+        if (!string.IsNullOrWhiteSpace(token))
+        {
+            if (saveBackfillIfNeeded && string.IsNullOrWhiteSpace(s.ProtectedAccessToken))
+            {
+                try
+                {
+                    s.ProtectedAccessToken = DpapiSecretStore.ProtectMachineString(token);
+                    await db.SaveChangesAsync(ct);
+                }
+                catch { }
+            }
+            return token;
+        }
+
+        // Fallback: restore from Machine-DPAPI encrypted backup inside SQLite Settings!
+        var recovered = DpapiSecretStore.UnprotectMachineString(s.ProtectedAccessToken);
+        if (!string.IsNullOrWhiteSpace(recovered))
+        {
+            try { DpapiSecretStore.SaveMachineSecret(_tokenSecretPath, recovered); } catch { }
+            return recovered;
+        }
+
+        return null;
+    }
+
+    private async Task TryMigrateLegacyLocalAppDataPairingIfNeededAsync(
+        ClientDbContext db,
+        ClientSettingsEntity targetSettings,
+        CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(targetSettings.PairedServerId))
+            return;
+
+        try
+        {
+            var legacyRoot = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "PhuocHaoSmartPrint",
+                "Client");
+
+            if (string.Equals(Path.GetFullPath(legacyRoot), Path.GetFullPath(DataRoot), StringComparison.OrdinalIgnoreCase))
+                return;
+
+            var legacyDbFile = Path.Combine(legacyRoot, "client.db");
+            if (!File.Exists(legacyDbFile))
+                return;
+
+            var legacyOpts = new DbContextOptionsBuilder<ClientDbContext>()
+                .UseSqlite($"Data Source={legacyDbFile};Mode=ReadOnly")
+                .Options;
+
+            await using var legacyDb = new ClientDbContext(legacyOpts);
+            var legacySettings = await legacyDb.Settings.AsNoTracking().OrderBy(x => x.Id).FirstOrDefaultAsync(ct);
+            if (legacySettings is null || string.IsNullOrWhiteSpace(legacySettings.PairedServerId))
+                return;
+
+            var legacyTokenPath = Path.Combine(legacyRoot, "Security", "client-bearer.token");
+            var legacyToken = DpapiSecretStore.LoadMachineSecret(legacyTokenPath)
+                              ?? DpapiSecretStore.LoadSecret(legacyTokenPath);
+            if (string.IsNullOrWhiteSpace(legacyToken))
+                return;
+
+            DpapiSecretStore.SaveMachineSecret(_tokenSecretPath, legacyToken);
+            targetSettings.DeviceId = string.IsNullOrWhiteSpace(legacySettings.DeviceId) ? targetSettings.DeviceId : legacySettings.DeviceId;
+            DeviceId = targetSettings.DeviceId;
+            targetSettings.PairedClientId = legacySettings.PairedClientId;
+            targetSettings.PairedServerId = legacySettings.PairedServerId;
+            targetSettings.PairedServerName = legacySettings.PairedServerName;
+            targetSettings.PairedServerHostName = legacySettings.PairedServerHostName;
+            targetSettings.ServerBaseUrl = legacySettings.ServerBaseUrl;
+            targetSettings.ServerCertThumbprintSha256 = legacySettings.ServerCertThumbprintSha256;
+            targetSettings.ProtectedAccessToken = DpapiSecretStore.ProtectMachineString(legacyToken);
+            targetSettings.UpdatedAtUtc = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            _logger.Information("Đã tự động khôi phục cấu hình ghép nối từ LocalAppData sang ProgramData (Server={Server}).", targetSettings.PairedServerName);
+        }
+        catch
+        {
+            // Ignore if legacy schema differs or inaccessible
+        }
+    }
+
     private static void ApplyWindowsStartupShortcut(bool enable)
     {
         if (!OperatingSystem.IsWindows()) return;
+        const string subKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+        const string valName = "PhuocHaoSmartPrintClient";
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", writable: true);
-            if (key is null) return;
-            const string valName = "PhuocHaoSmartPrintClient";
+            bool hklmExists = false;
+            try
+            {
+                using var hklmRead = Registry.LocalMachine.OpenSubKey(subKey, writable: false);
+                hklmExists = hklmRead?.GetValue(valName) is not null;
+            }
+            catch { }
+
+            using var hkcu = Registry.CurrentUser.OpenSubKey(subKey, writable: true);
             if (enable)
             {
-                var trayExe = Path.Combine(AppContext.BaseDirectory, "PhuocHao.PrintClient.Tray.exe");
-                if (File.Exists(trayExe))
-                    key.SetValue(valName, $"\"{trayExe}\" --autostart");
+                if (hklmExists)
+                {
+                    // Avoid duplicate HKLM + HKCU autostart launches at Windows logon!
+                    hkcu?.DeleteValue(valName, throwOnMissingValue: false);
+                }
+                else if (hkcu is not null)
+                {
+                    var trayExe = Path.Combine(AppContext.BaseDirectory, "PhuocHao.PrintClient.Tray.exe");
+                    if (File.Exists(trayExe))
+                        hkcu.SetValue(valName, $"\"{trayExe}\" --autostart");
+                }
             }
             else
             {
-                key.DeleteValue(valName, throwOnMissingValue: false);
+                hkcu?.DeleteValue(valName, throwOnMissingValue: false);
+                try
+                {
+                    using var hklmWrite = Registry.LocalMachine.OpenSubKey(subKey, writable: true);
+                    hklmWrite?.DeleteValue(valName, throwOnMissingValue: false);
+                }
+                catch { }
             }
         }
         catch

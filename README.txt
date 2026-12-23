@@ -109,20 +109,23 @@ Sau khi ghép nối lần đầu thành công, bạn KHÔNG cần đặt IP tĩn
 
 4. TỰ KHỞI ĐỘNG CÙNG WINDOWS, ẨN KHAY HỆ THỐNG & CẬP NHẬT PHIÊN BẢN MỚI
 --------------------------------------------------------------------------------
-- Tự khởi động & Chạy ngầm:
-  Cả Server và Client đều mặc định tự khởi động ngầm cùng Windows dưới khay hệ
-  thống (System Tray). Khi bấm nút đóng [X], cửa sổ chỉ thu gọn xuống khay hệ
-  thống để luôn sẵn sàng nhận lệnh in (muốn thoát hẳn: nhấp chuột phải vào biểu
-  tượng dưới khay hệ thống -> chọn "Thoát hoàn toàn...").
+- Tự khởi động ẩn hoàn toàn trên System Tray:
+  + Khi khởi động cùng Windows hoặc sau khi cài bản cập nhật mới, cả Server và
+    Client chỉ hiển thị biểu tượng nhỏ dưới khay hệ thống (System Tray), KHÔNG
+    tự bật cửa sổ giao diện ra màn hình gây vướng víu.
+  + Cửa sổ giao diện chỉ tự hiện duy nhất ở lần đầu tiên mới cài đặt (để ghép
+    nối), hoặc khi bạn chủ động nhấp mở từ biểu tượng Shortcut ngoài Desktop /
+    Start Menu hay nhấp đúp biểu tượng dưới khay hệ thống.
+  + Khi bấm nút đóng [X], cửa sổ thu gọn lại xuống khay hệ thống để luôn sẵn
+    sàng phục vụ in ấn.
 
-- Hướng dẫn Cập nhật phiên bản mới (Auto-Update):
+- Hướng dẫn Cập nhật phiên bản mới (Auto-Update — Không cần ghép nối lại):
   + Ứng dụng trên cả Server và Client tự động kiểm tra bản mới định kỳ từ Máy chủ
     LAN nội bộ hoặc kho chính thức trên GitHub.
-  + Khi có bản mới, thanh thông báo màu xanh sẽ hiện ngay đầu cửa sổ (kèm thông
-    báo ở khay hệ thống). Bạn cũng có thể bấm nút "Kiểm tra cập nhật" bất cứ lúc nào.
-  + Nhấn "Cập nhật ngay" (hoặc "Tải & Cập nhật ngay"): phần mềm sẽ tự tải gói cài
-    đặt mới, kiểm tra mã toàn vẹn SHA-256 và tự nâng cấp giữ nguyên mọi dữ liệu,
-    cấu hình máy in và trạng thái ghép nối.
+  + Nhấn "Tải & Cập nhật ngay": phần mềm tự động nâng cấp gọn gàng, tự chạy lại
+    ngầm dưới khay hệ thống và GIỮ NGUYÊN 100% kết nối Server - Client, chứng
+    chỉ bảo mật TLS, danh sách máy in và bộ nhớ cấu hình (tuyệt đối không phải
+    quét hay nhập lại mã PIN sau khi cài bản mới).
 
 
 5. LIÊN HỆ HỖ TRỢ KỸ THUẬT

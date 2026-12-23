@@ -1,10 +1,10 @@
 {
-    "version":  "1.1.8",
-    "publishedAtUtc":  "2026-12-09T12:58:47.9874399+00:00",
-    "releaseNotesVi":  "Sửa lỗi không bấm được nút Cập nhật trên giao diện Server, bổ sung 4 mức chỉnh Độ đậm nét in 2 chiều cho máy in kim (EPSON LQ-310: Đậm vừa / Đậm rõ / Siêu đậm cho ruy-băng nhạt) và chế độ In sát mép 4 cạnh tối đa kèm ô chỉnh Cách mép giấy (mm).",
-    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.8/PhuocHao-PrintServer-Setup.exe",
-    "serverInstallerSha256":  "401785b3642e8a78da16ca2f9bb7f576ad501074f022c7fd3511306ea72f1258",
-    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.8/PhuocHao-PrintClient-Setup.exe",
-    "clientInstallerSha256":  "25c43f200f1a5235f4f38f5742a5d46d5274794eefc2474f48f22184622c3ff2",
-    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.8"
+    "version":  "1.1.9",
+    "publishedAtUtc":  "2026-12-23T05:07:00.4914980+00:00",
+    "releaseNotesVi":  "Khởi động ẩn hoàn toàn trên System Tray cho cả Server và Client (chỉ mở giao diện ở lần cài mới đầu tiên hoặc khi mở từ Shortcut Desktop) và giữ nguyên kết nối vĩnh viễn qua mọi bản cập nhật (cố định chứng chỉ TLS Server, sao lưu Token DPAPI \u0026 tự đồng bộ HMAC không cần quét hay nhập lại PIN).",
+    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.9/PhuocHao-PrintServer-Setup.exe",
+    "serverInstallerSha256":  "9b1d48efd3c0c19c3e3c8c6fee870876e4535284f68c14d8fcad81194cc2ac53",
+    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.9/PhuocHao-PrintClient-Setup.exe",
+    "clientInstallerSha256":  "96aaab83d0e877518cca48a50a8e03ddb60e98e01227fb618b92b966f38b7a41",
+    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.9"
 }

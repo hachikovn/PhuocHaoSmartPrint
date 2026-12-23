@@ -9,6 +9,7 @@ public sealed class ServerUiPreferences
 {
     public bool StartWithWindows { get; set; } = true;
     public bool HideToTrayOnClose { get; set; } = true;
+    public bool HasCompletedFirstInstall { get; set; } = false;
 
     private static string GetPrefsPath()
     {
@@ -48,20 +49,42 @@ public sealed class ServerUiPreferences
     public static void ApplyStartupRegistry(bool enable)
     {
         if (!OperatingSystem.IsWindows()) return;
+        const string subKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+        const string valName = "PhuocHaoSmartPrintServer";
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", writable: true);
-            if (key is null) return;
-            const string valName = "PhuocHaoSmartPrintServer";
+            bool hklmExists = false;
+            try
+            {
+                using var hklmRead = Registry.LocalMachine.OpenSubKey(subKey, writable: false);
+                hklmExists = hklmRead?.GetValue(valName) is not null;
+            }
+            catch { }
+
+            using var hkcu = Registry.CurrentUser.OpenSubKey(subKey, writable: true);
             if (enable)
             {
-                var exe = Path.Combine(AppContext.BaseDirectory, "PhuocHao.PrintServer.Desktop.exe");
-                if (File.Exists(exe))
-                    key.SetValue(valName, $"\"{exe}\" --autostart");
+                if (hklmExists)
+                {
+                    // Avoid duplicate HKLM + HKCU autostart launches at Windows logon!
+                    hkcu?.DeleteValue(valName, throwOnMissingValue: false);
+                }
+                else if (hkcu is not null)
+                {
+                    var exe = Path.Combine(AppContext.BaseDirectory, "PhuocHao.PrintServer.Desktop.exe");
+                    if (File.Exists(exe))
+                        hkcu.SetValue(valName, $"\"{exe}\" --autostart");
+                }
             }
             else
             {
-                key.DeleteValue(valName, throwOnMissingValue: false);
+                hkcu?.DeleteValue(valName, throwOnMissingValue: false);
+                try
+                {
+                    using var hklmWrite = Registry.LocalMachine.OpenSubKey(subKey, writable: true);
+                    hklmWrite?.DeleteValue(valName, throwOnMissingValue: false);
+                }
+                catch { }
             }
         }
         catch { }

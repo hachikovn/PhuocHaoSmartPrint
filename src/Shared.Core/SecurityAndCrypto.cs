@@ -102,6 +102,38 @@ public static class DpapiSecretStore
     public static string? LoadMachineSecret(string filePath) =>
         LoadSecretCore(filePath, DataProtectionScope.LocalMachine, MachineEntropy);
 
+    public static string ProtectMachineString(string plainText)
+    {
+        var raw = Encoding.UTF8.GetBytes(plainText);
+        if (OperatingSystem.IsWindows())
+        {
+            var enc = ProtectedData.Protect(raw, MachineEntropy, DataProtectionScope.LocalMachine);
+            return Convert.ToBase64String(enc);
+        }
+        return Convert.ToBase64String(raw);
+    }
+
+    public static string? UnprotectMachineString(string? protectedBase64)
+    {
+        if (string.IsNullOrWhiteSpace(protectedBase64))
+            return null;
+
+        try
+        {
+            var bytes = Convert.FromBase64String(protectedBase64);
+            if (OperatingSystem.IsWindows())
+            {
+                var raw = ProtectedData.Unprotect(bytes, MachineEntropy, DataProtectionScope.LocalMachine);
+                return Encoding.UTF8.GetString(raw);
+            }
+            return Encoding.UTF8.GetString(bytes);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static void SaveSecretCore(string filePath, string plainText, DataProtectionScope scope, byte[] entropy)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
@@ -159,38 +191,91 @@ public static class DeviceIdentityProvider
     }
 }
 
+public static class HmacRebindProofHelper
+{
+    public static string ComputeClientProofHex(
+        string tokenSha256Hex,
+        string deviceId,
+        string serverId,
+        string certThumbprintSha256,
+        string clientNonce) =>
+        ComputeDomainHmacHex("PH-REBIND-CLIENT-V1", tokenSha256Hex, deviceId, serverId, certThumbprintSha256, clientNonce);
+
+    public static string ComputeServerProofHex(
+        string tokenSha256Hex,
+        string deviceId,
+        string serverId,
+        string certThumbprintSha256,
+        string clientNonce) =>
+        ComputeDomainHmacHex("PH-REBIND-SERVER-V1", tokenSha256Hex, deviceId, serverId, certThumbprintSha256, clientNonce);
+
+    public static bool FixedTimeHexEquals(string? a, string? b)
+    {
+        if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b))
+            return false;
+
+        var normA = a.Trim().ToLowerInvariant();
+        var normB = b.Trim().ToLowerInvariant();
+        if (normA.Length != normB.Length)
+            return false;
+
+        return CryptographicOperations.FixedTimeEquals(
+            Encoding.ASCII.GetBytes(normA),
+            Encoding.ASCII.GetBytes(normB));
+    }
+
+    private static string ComputeDomainHmacHex(
+        string domainTag,
+        string tokenSha256Hex,
+        string deviceId,
+        string serverId,
+        string certThumbprintSha256,
+        string clientNonce)
+    {
+        var keyBytes = Encoding.UTF8.GetBytes(tokenSha256Hex.Trim().ToLowerInvariant());
+        var normThumb = certThumbprintSha256.Replace(":", "", StringComparison.Ordinal).Replace(" ", "", StringComparison.Ordinal).Trim().ToUpperInvariant();
+        var msg = $"{domainTag}|{deviceId.Trim().ToUpperInvariant()}|{serverId.Trim().ToUpperInvariant()}|{normThumb}|{clientNonce.Trim()}";
+        var hmac = HMACSHA256.HashData(keyBytes, Encoding.UTF8.GetBytes(msg));
+        return Convert.ToHexString(hmac).ToLowerInvariant();
+    }
+}
+
 public static class SelfSignedTlsCertManager
 {
     public static (X509Certificate2 Certificate, string ThumbprintSha256) GetOrCreateServerCertificate(string serverDataRoot, string serverId)
     {
         var certDir = AppPaths.EnsureRestrictedDirectory(Path.Combine(serverDataRoot, "Security"));
         var pfxPath = Path.Combine(certDir, "server-tls.pfx");
-        var pwdPath = Path.Combine(certDir, "server-tls.pwd");
+        var machinePwdPath = Path.Combine(certDir, "server-tls.machine.pwd");
+        var legacyPwdPath = Path.Combine(certDir, "server-tls.pwd");
 
-        var pwd = DpapiSecretStore.LoadSecret(pwdPath);
+        var pwd = DpapiSecretStore.LoadMachineSecret(machinePwdPath);
+        if (string.IsNullOrWhiteSpace(pwd))
+        {
+            pwd = DpapiSecretStore.LoadSecret(legacyPwdPath);
+            if (!string.IsNullOrWhiteSpace(pwd))
+            {
+                // Migrate legacy user-scoped password to LocalMachine DPAPI so Windows Service upgrades never regenerate TLS cert!
+                try { DpapiSecretStore.SaveMachineSecret(machinePwdPath, pwd); } catch { }
+            }
+        }
+
         if (File.Exists(pfxPath) && !string.IsNullOrWhiteSpace(pwd))
         {
-            try
+            var existingCert = TryLoadPersistentPkcs12FromFile(pfxPath, pwd);
+            if (existingCert is not null)
             {
-                var loaded = X509CertificateLoader.LoadPkcs12FromFile(
-                    pfxPath,
-                    pwd,
-                    X509KeyStorageFlags.Exportable | X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.UserKeySet);
-
-                if (loaded.NotAfter > DateTime.UtcNow.AddDays(15))
+                if (existingCert.NotAfter > DateTime.UtcNow.AddDays(7))
                 {
-                    return (loaded, GetSha256Thumbprint(loaded));
+                    return (existingCert, GetSha256Thumbprint(existingCert));
                 }
-                loaded.Dispose();
-            }
-            catch
-            {
-                // Regenerate if corrupted or unreadable under new user account
+                existingCert.Dispose();
             }
         }
 
         pwd = Sha256Helper.GenerateSecureToken(24);
-        DpapiSecretStore.SaveSecret(pwdPath, pwd);
+        DpapiSecretStore.SaveMachineSecret(machinePwdPath, pwd);
+        try { DpapiSecretStore.SaveSecret(legacyPwdPath, pwd); } catch { }
 
         using var rsa = RSA.Create(2048);
         var req = new CertificateRequest(
@@ -219,16 +304,61 @@ public static class SelfSignedTlsCertManager
         }
         req.CertificateExtensions.Add(sanBuilder.Build());
 
-        using var ephemeral = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(5));
+        using var ephemeral = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(10));
         var pfxBytes = ephemeral.Export(X509ContentType.Pfx, pwd);
         File.WriteAllBytes(pfxPath, pfxBytes);
 
-        var cert = X509CertificateLoader.LoadPkcs12(
-            pfxBytes,
-            pwd,
-            X509KeyStorageFlags.Exportable | X509KeyStorageFlags.PersistKeySet | X509KeyStorageFlags.UserKeySet);
-
+        var cert = TryLoadPersistentPkcs12FromBytes(pfxBytes, pwd);
         return (cert, GetSha256Thumbprint(cert));
+    }
+
+    private static X509Certificate2? TryLoadPersistentPkcs12FromFile(string pfxPath, string pwd)
+    {
+        X509KeyStorageFlags[] candidates =
+        {
+            X509KeyStorageFlags.Exportable | X509KeyStorageFlags.MachineKeySet,
+            X509KeyStorageFlags.Exportable | X509KeyStorageFlags.DefaultKeySet,
+            X509KeyStorageFlags.Exportable | X509KeyStorageFlags.UserKeySet,
+            X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet
+        };
+
+        foreach (var flags in candidates)
+        {
+            try
+            {
+                return X509CertificateLoader.LoadPkcs12FromFile(pfxPath, pwd, flags);
+            }
+            catch
+            {
+                // Try next key storage scope
+            }
+        }
+
+        return null;
+    }
+
+    private static X509Certificate2 TryLoadPersistentPkcs12FromBytes(byte[] pfxBytes, string pwd)
+    {
+        X509KeyStorageFlags[] candidates =
+        {
+            X509KeyStorageFlags.Exportable | X509KeyStorageFlags.MachineKeySet,
+            X509KeyStorageFlags.Exportable | X509KeyStorageFlags.DefaultKeySet,
+            X509KeyStorageFlags.Exportable | X509KeyStorageFlags.UserKeySet
+        };
+
+        foreach (var flags in candidates)
+        {
+            try
+            {
+                return X509CertificateLoader.LoadPkcs12(pfxBytes, pwd, flags);
+            }
+            catch
+            {
+                // Try next key storage scope
+            }
+        }
+
+        return X509CertificateLoader.LoadPkcs12(pfxBytes, pwd, X509KeyStorageFlags.Exportable);
     }
 
     public static string GetSha256Thumbprint(X509Certificate2 cert)
@@ -241,28 +371,51 @@ public static class SelfSignedTlsCertManager
 
 public static class NetworkAddressHelper
 {
+    private static readonly string[] VirtualAdapterKeywords =
+    {
+        "vmware", "virtualbox", "vbox", "vethernet", "wsl", "hyper-v",
+        "docker", "loopback", "tailscale", "zerotier", "radmin", "hamachi", "npcap"
+    };
+
     public static IReadOnlyList<string> GetLocalIPv4Addresses()
     {
-        var list = new List<string>();
+        var scored = new List<(string Ip, int Priority)>();
         try
         {
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (ni.OperationalStatus != OperationalStatus.Up ||
-                    ni.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                    ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                    ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel)
+                {
                     continue;
+                }
 
-                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                var ipProps = ni.GetIPProperties();
+                bool hasIpv4Gateway = ipProps.GatewayAddresses.Any(g =>
+                    g.Address.AddressFamily == AddressFamily.InterNetwork &&
+                    !IPAddress.Any.Equals(g.Address));
+
+                string meta = $"{ni.Name} {ni.Description}";
+                bool isVirtualAdapter = VirtualAdapterKeywords.Any(k =>
+                    meta.Contains(k, StringComparison.OrdinalIgnoreCase));
+
+                foreach (var ua in ipProps.UnicastAddresses)
                 {
                     if (ua.Address.AddressFamily == AddressFamily.InterNetwork &&
                         !IPAddress.IsLoopback(ua.Address))
                     {
                         var ipStr = ua.Address.ToString();
-                        // Exclude link-local APIPA 169.254.x.x addresses
-                        if (!ipStr.StartsWith("169.254.", StringComparison.Ordinal))
-                        {
-                            list.Add(ipStr);
-                        }
+                        if (ipStr.StartsWith("169.254.", StringComparison.Ordinal))
+                            continue;
+
+                        // Priority 0: Real physical LAN/Wi-Fi with gateway (e.g. 192.168.100.139)
+                        // Priority 1: Real physical LAN/Wi-Fi without gateway
+                        // Priority 2: Virtual / Secondary adapters (VMware VMnet, WSL 172.x, Hyper-V)
+                        int priority = !isVirtualAdapter && hasIpv4Gateway ? 0
+                            : !isVirtualAdapter ? 1
+                            : 2;
+                        scored.Add((ipStr, priority));
                     }
                 }
             }
@@ -272,9 +425,13 @@ public static class NetworkAddressHelper
             // Ignore interface enumeration errors
         }
 
-        if (list.Count == 0)
-            list.Add("127.0.0.1");
+        if (scored.Count == 0)
+            return new[] { "127.0.0.1" };
 
-        return list.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return scored
+            .OrderBy(x => x.Priority)
+            .Select(x => x.Ip)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 }

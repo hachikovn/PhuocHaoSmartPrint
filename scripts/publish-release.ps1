@@ -58,6 +58,7 @@ if ($ghCmd) {
 }
 elseif (-not [string]::IsNullOrWhiteSpace($tokenToUse)) {
     Write-Host "Uploading installers to GitHub Release $tagName via GitHub REST API..." -ForegroundColor Cyan
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $headers = @{
         Authorization = "Bearer $tokenToUse"
         Accept        = "application/vnd.github+json"
@@ -76,8 +77,24 @@ elseif (-not [string]::IsNullOrWhiteSpace($tokenToUse)) {
 
     foreach ($file in @($serverExe, $clientExe)) {
         $fileName = [System.IO.Path]::GetFileName($file)
-        Write-Host "   -> Uploading $fileName..." -ForegroundColor Gray
-        Invoke-RestMethod -Method Post -Uri "$($uploadBase)?name=$fileName" -Headers $headers -InFile $file -ContentType "application/octet-stream" | Out-Null
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+                Write-Host "   -> Uploading $fileName (attempt $attempt/3)..." -ForegroundColor Gray
+                Invoke-RestMethod -Method Post -Uri "$($uploadBase)?name=$fileName" -Headers $headers -InFile $file -ContentType "application/octet-stream" -TimeoutSec 600 | Out-Null
+                break
+            } catch {
+                if ($attempt -eq 3) { throw }
+                Write-Host "      Upload interrupted, cleaning partial asset & retrying in 3s..." -ForegroundColor DarkYellow
+                Start-Sleep -Seconds 3
+                try {
+                    $curRel = Invoke-RestMethod -Method Get -Uri "https://api.github.com/repos/hachikovn/PhuocHaoSmartPrint/releases/$($rel.id)" -Headers $headers
+                    $partial = $curRel.assets | Where-Object { $_.name -eq $fileName } | Select-Object -First 1
+                    if ($partial) {
+                        Invoke-RestMethod -Method Delete -Uri "https://api.github.com/repos/hachikovn/PhuocHaoSmartPrint/releases/assets/$($partial.id)" -Headers $headers | Out-Null
+                    }
+                } catch { }
+            }
+        }
     }
     Write-Host "GitHub Release $tagName published with installers at $($rel.html_url)!" -ForegroundColor Green
 }

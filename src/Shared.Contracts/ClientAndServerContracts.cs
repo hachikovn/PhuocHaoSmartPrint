@@ -51,6 +51,21 @@ public sealed record PairClientResponse(
     string? ServerName,
     string? ServerCertThumbprintSha256);
 
+public sealed record VerifyClientRebindRequest(
+    string DeviceId,
+    string ClientNonce,
+    string ObservedCertThumbprintSha256,
+    string ClientHmacProofHex);
+
+public sealed record VerifyClientRebindResponse(
+    bool Verified,
+    string? ServerId,
+    string? ServerName,
+    string? ServerHostName,
+    string? CertThumbprintSha256,
+    string? ServerHmacProofHex,
+    string? ErrorMessageVi);
+
 public sealed record ClientHeartbeatRequest(
     string DeviceId,
     string MachineName,

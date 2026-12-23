@@ -515,6 +515,75 @@ public sealed class ServerCoreOrchestrator
             CertThumbprintSha256);
     }
 
+    public async Task<VerifyClientRebindResponse> VerifyClientCertRebindAsync(
+        VerifyClientRebindRequest req,
+        string remoteIp,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(req.DeviceId) ||
+            string.IsNullOrWhiteSpace(req.ClientNonce) ||
+            req.ClientNonce.Trim().Length < 16 ||
+            string.IsNullOrWhiteSpace(req.ObservedCertThumbprintSha256) ||
+            string.IsNullOrWhiteSpace(req.ClientHmacProofHex))
+        {
+            return new VerifyClientRebindResponse(false, null, null, null, null, null, "Yêu cầu xác thực lại chứng chỉ không hợp lệ.");
+        }
+
+        var observedClean = req.ObservedCertThumbprintSha256.Replace(":", "", StringComparison.Ordinal).Trim().ToUpperInvariant();
+        if (!string.Equals(observedClean, CertThumbprintSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            return new VerifyClientRebindResponse(false, null, null, null, null, null, "Vân tay chứng chỉ TLS quan sát không khớp với Máy chủ.");
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        var settings = await db.ServerSettings.AsNoTracking().FirstOrDefaultAsync(ct);
+        if (settings is null)
+            return new VerifyClientRebindResponse(false, null, null, null, null, null, "Máy chủ chưa hoàn tất khởi tạo.");
+
+        var client = await db.PairedClients.FirstOrDefaultAsync(c => c.DeviceId == req.DeviceId.Trim(), ct);
+        if (client is null || !client.IsAuthorized || string.IsNullOrWhiteSpace(client.TokenSha256))
+        {
+            return new VerifyClientRebindResponse(false, null, null, null, null, null, "Thiết bị chưa ghép nối hoặc đã bị thu hồi quyền.");
+        }
+
+        var expectedClientProof = HmacRebindProofHelper.ComputeClientProofHex(
+            client.TokenSha256,
+            client.DeviceId,
+            settings.ServerId,
+            CertThumbprintSha256,
+            req.ClientNonce);
+
+        if (!HmacRebindProofHelper.FixedTimeHexEquals(expectedClientProof, req.ClientHmacProofHex))
+        {
+            return new VerifyClientRebindResponse(false, null, null, null, null, null, "Chữ ký xác thực Token không khớp.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(remoteIp))
+            client.IpAddress = remoteIp;
+        client.LastSeenUtc = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        var serverProof = HmacRebindProofHelper.ComputeServerProofHex(
+            client.TokenSha256,
+            client.DeviceId,
+            settings.ServerId,
+            CertThumbprintSha256,
+            req.ClientNonce);
+
+        _logger.Information(
+            "Đã tự động đồng bộ lại vân tay chứng chỉ TLS cho Client '{Machine}' (DeviceId={DeviceId}, IP={Ip}) không cần ghép nối lại.",
+            client.MachineName, client.DeviceId, client.IpAddress);
+
+        return new VerifyClientRebindResponse(
+            true,
+            settings.ServerId,
+            settings.ServerName,
+            Environment.MachineName,
+            CertThumbprintSha256,
+            serverProof,
+            null);
+    }
+
     public async Task<ClientHeartbeatResponse> RecordHeartbeatAsync(
         string clientId,
         ClientHeartbeatRequest req,

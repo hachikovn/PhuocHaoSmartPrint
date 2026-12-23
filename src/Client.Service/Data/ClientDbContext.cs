@@ -15,6 +15,7 @@ public sealed class ClientSettingsEntity
     public string? PairedServerHostName { get; set; }
     public string? ServerBaseUrl { get; set; }
     public string? ServerCertThumbprintSha256 { get; set; }
+    public string? ProtectedAccessToken { get; set; }
     public bool AutoDiscoverLan { get; set; } = true;
     public string? PreferredPrinterId { get; set; }
     public bool EnableToastNotifications { get; set; } = true;

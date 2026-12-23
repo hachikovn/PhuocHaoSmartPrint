@@ -1,5 +1,18 @@
 # LỊCH SỬ THAY ĐỔI (CHANGELOG)
 
+## [1.1.9] — 2026-12-23
+
+### Khởi động Ẩn Hoàn Toàn trên System Tray (Chỉ Hiện Lần Đầu Mới Cài / Khi Bấm Shortcut) & Giữ Kết Nối Vĩnh Viễn Khi Cập Nhật Bản Mới
+- **Khởi động ẩn trên Khay hệ thống (System Tray) cho cả Server và Client (`Server.Desktop` & `Client.Tray`)**:
+  - Khi khởi động cùng Windows (`--autostart`) hoặc sau khi nâng cấp bản mới (`--postinstall`), cả **Server** và **Client** đều **chỉ hiển thị biểu tượng dưới khay hệ thống (System Tray)**, không tự bật cửa sổ ra màn hình.
+  - Loại bỏ hiện tượng đăng ký trùng 2 khóa `HKLM\Run` + `HKCU\Run` khiến tiến trình thứ hai đánh thức cửa sổ quản trị lúc đăng nhập Windows.
+  - Giao diện chính chỉ tự động mở ở **lần cài đặt mới đầu tiên** (để xem IP/PIN trên Server hoặc ghép nối lần đầu trên Client), hoặc khi người dùng **chủ động mở từ Shortcut trên Desktop / Start Menu** hay nhấp đúp biểu tượng dưới khay hệ thống (hỗ trợ đánh thức xuyên quyền UAC).
+- **Giữ nguyên cấu hình ghép nối 100% qua mọi bản cập nhật — Không cần quét hay nhập lại PIN (`SecurityAndCrypto`, `ClientRuntimeEngine`, `ServerCoreOrchestrator`)**:
+  - **Cố định chứng chỉ bảo mật Server (`server-tls.pfx`)**: Chuyển khóa bảo vệ chứng chỉ sang `LocalMachine` DPAPI (`server-tls.machine.pwd` tương thích ngược với bản cũ) và nạp khóa qua `MachineKeySet`, ngăn chặn triệt để việc dịch vụ nền Windows tạo lại chứng chỉ TLS mới khi nâng cấp hoặc khởi động lại Server.
+  - **Tự động đồng bộ chứng chỉ bằng chữ ký số hai chiều HMAC (`POST /api/v1/clients/verify-rebind`)**: Ngay cả khi chứng chỉ TLS trên Server từng đổi ở các lần cài trước, Client sử dụng mã băm Token đã ghép nối để xác thực hai chiều không lộ khóa và tự động cập nhật chứng chỉ mới trong tích tắc mà không cần người dùng thao tác.
+  - **Sao lưu kép Token ghép nối & Ưu tiên IP LAN vật lý**: Lưu bản sao Token mã hóa `LocalMachine` DPAPI ngay trong `client.db` (`ProtectedAccessToken`) để tự phục hồi nếu tệp token bị khóa, đồng thời ưu tiên card mạng LAN/Wi-Fi vật lý trước các card mạng ảo (`VMware`, `WSL`, `Hyper-V`).
+  - **Nâng cấp liền mạch (`/SILENT /CLOSEAPPLICATIONS`) & Thẻ trạng thái kết nối trực quan**: Khi bấm *Tải & Cập nhật ngay*, bộ cài tự nâng cấp gọn gàng và khởi động lại ngầm dưới khay hệ thống; tab *Thông tin kết nối & Ghép nối* của Client hiển thị rõ thẻ xanh **`✓ Đã ghép nối & Kết nối sẵn sàng`**.
+
 ## [1.1.8] — 2026-12-09
 
 ### Sửa Lỗi Nút Cập Nhật trên App Server, Bổ sung 4 Mức Độ Đậm Nét In Kim & Chế độ In Sát Mép 4 Cạnh Tối Đa

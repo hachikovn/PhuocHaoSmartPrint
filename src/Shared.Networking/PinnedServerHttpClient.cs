@@ -2,9 +2,11 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.SignalR.Client;
 using Shared.Contracts;
+using Shared.Core;
 
 namespace Shared.Networking;
 
@@ -118,6 +120,73 @@ public sealed class PinnedServerHttpClient : IDisposable
         catch (Exception ex)
         {
             return (false, null, null, $"Không thể kết nối tới máy chủ '{baseUrl}': {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Verifies a previously paired Server at candidateBaseUrl:
+    /// 1) If ServerId and pinned CertThumbprintSha256 already match, succeeds immediately.
+    /// 2) If ServerId matches while Server rotated its self-signed TLS cert (e.g. across upgrades),
+    ///    performs a zero-knowledge mutual HMAC proof over SHA-256(AccessToken) so genuine paired
+    ///    Clients auto-update the pinned certificate with zero user re-pairing and zero token exposure.
+    /// </summary>
+    public static async Task<(bool Verified, string? VerifiedThumbprintSha256, ServerInfoDto? ServerInfo)> VerifyPairedServerOrRebindCertAsync(
+        string candidateBaseUrl,
+        string clientDeviceId,
+        string expectedServerId,
+        string? currentPinnedThumbprintSha256,
+        string rawAccessToken,
+        CancellationToken ct = default)
+    {
+        var (reachable, observedThumb, info, _) = await ProbeServerForPairingAsync(candidateBaseUrl, ct);
+        if (!reachable || info is null || string.IsNullOrWhiteSpace(observedThumb))
+            return (false, null, null);
+
+        if (!string.Equals(info.ServerId, expectedServerId, StringComparison.OrdinalIgnoreCase))
+            return (false, null, null);
+
+        if (!string.IsNullOrWhiteSpace(currentPinnedThumbprintSha256) &&
+            string.Equals(NormalizeThumbprint(observedThumb), NormalizeThumbprint(currentPinnedThumbprintSha256), StringComparison.OrdinalIgnoreCase))
+        {
+            return (true, NormalizeThumbprint(observedThumb), info);
+        }
+
+        try
+        {
+            var tokenHashHex = Sha256Helper.ComputeBytesSha256(Encoding.UTF8.GetBytes(rawAccessToken));
+            var nonce = Sha256Helper.GenerateSecureToken(24);
+            var clientProof = HmacRebindProofHelper.ComputeClientProofHex(
+                tokenHashHex,
+                clientDeviceId,
+                info.ServerId,
+                observedThumb,
+                nonce);
+
+            using var tempPinned = new PinnedServerHttpClient(candidateBaseUrl, observedThumb, timeout: TimeSpan.FromSeconds(6));
+            var req = new VerifyClientRebindRequest(clientDeviceId, nonce, observedThumb, clientProof);
+            using var resp = await tempPinned.RawClient.PostAsJsonAsync("api/v1/clients/verify-rebind", req, ct);
+            if (!resp.IsSuccessStatusCode)
+                return (false, null, null);
+
+            var body = await resp.Content.ReadFromJsonAsync<VerifyClientRebindResponse>(cancellationToken: ct);
+            if (body is null || !body.Verified || string.IsNullOrWhiteSpace(body.ServerHmacProofHex))
+                return (false, null, null);
+
+            var expectedServerProof = HmacRebindProofHelper.ComputeServerProofHex(
+                tokenHashHex,
+                clientDeviceId,
+                info.ServerId,
+                observedThumb,
+                nonce);
+
+            if (!HmacRebindProofHelper.FixedTimeHexEquals(expectedServerProof, body.ServerHmacProofHex))
+                return (false, null, null);
+
+            return (true, NormalizeThumbprint(observedThumb), info);
+        }
+        catch
+        {
+            return (false, null, null);
         }
     }
 

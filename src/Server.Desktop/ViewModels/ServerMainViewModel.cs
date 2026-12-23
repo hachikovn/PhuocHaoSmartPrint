@@ -887,11 +887,10 @@ public sealed class ServerMainViewModel : ObservableObject
 
     private void SaveUiPreferences()
     {
-        new ServerUiPreferences
-        {
-            StartWithWindows = _startWithWindows,
-            HideToTrayOnClose = _hideToTrayOnClose
-        }.Save();
+        var existing = ServerUiPreferences.Load();
+        existing.StartWithWindows = _startWithWindows;
+        existing.HideToTrayOnClose = _hideToTrayOnClose;
+        existing.Save();
     }
 
     private async Task CheckUpdatesAsync(bool showUpToDatePopup)

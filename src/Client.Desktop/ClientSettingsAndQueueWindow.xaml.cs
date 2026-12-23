@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Client.Service;
 using Client.Service.Data;
 using Client.VirtualPrinter;
@@ -31,6 +32,8 @@ public partial class ClientSettingsAndQueueWindow : Window
             Dispatcher.InvokeAsync(() => ApplyUpdateResultToUi(upd));
         _engine.QueueChanged += () =>
             Dispatcher.InvokeAsync(async () => await RefreshQueueAndHistoryTablesAsync());
+        _engine.ConnectionStateChanged += (_, _) =>
+            Dispatcher.InvokeAsync(async () => await RefreshPairingStatusBannerAsync());
 
         Loaded += async (_, _) =>
         {
@@ -72,6 +75,16 @@ public partial class ClientSettingsAndQueueWindow : Window
         if (!string.IsNullOrWhiteSpace(s.ServerBaseUrl))
             ServerHostBox.Text = s.ServerBaseUrl;
 
+        ApplyPairingStatusBanner(s);
+        if (!string.IsNullOrWhiteSpace(s.PairedServerId) && !_engine.IsConnectedToServer)
+        {
+            _ = Task.Run(async () =>
+            {
+                await _engine.TryConnectOrRediscoverAsync();
+                await Dispatcher.InvokeAsync(async () => await RefreshPairingStatusBannerAsync());
+            });
+        }
+
         ChkStartWithWindows.IsChecked = s.StartWithWindows;
         ChkAutoDiscover.IsChecked = s.AutoDiscoverLan;
         ChkEnableToast.IsChecked = s.EnableToastNotifications;
@@ -90,6 +103,74 @@ public partial class ClientSettingsAndQueueWindow : Window
         VirtualPrinterStatusText.Text = reg.MessageVi;
 
         await RefreshQueueAndHistoryTablesAsync();
+    }
+
+    private async Task RefreshPairingStatusBannerAsync()
+    {
+        try
+        {
+            var s = await _engine.GetSettingsAsync();
+            ApplyPairingStatusBanner(s);
+        }
+        catch { }
+    }
+
+    private void ApplyPairingStatusBanner(ClientSettingsEntity s)
+    {
+        bool isPaired = !string.IsNullOrWhiteSpace(s.PairedServerId);
+        if (!isPaired)
+        {
+            CurrentPairingStatusBorder.Background = new SolidColorBrush(Color.FromRgb(239, 246, 255)); // #EFF6FF
+            CurrentPairingStatusBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(147, 197, 253)); // #93C5FD
+            CurrentPairingStatusTitle.Foreground = new SolidColorBrush(Color.FromRgb(30, 58, 138));     // #1E3A8A
+            CurrentPairingStatusDetail.Foreground = new SolidColorBrush(Color.FromRgb(30, 64, 175));    // #1E40AF
+            CurrentPairingStatusTitle.Text = "Chưa ghép nối với Máy chủ Print Server";
+            CurrentPairingStatusDetail.Text = "Chỉ cần quét mạng LAN hoặc nhập Địa chỉ IP Máy chủ & Mã PIN 6 số 1 lần duy nhất bên dưới để bắt đầu sử dụng.";
+            BtnQuickReconnectServer.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        string serverLabel = string.IsNullOrWhiteSpace(s.PairedServerName) ? s.PairedServerId! : s.PairedServerName;
+        string endpointLabel = string.IsNullOrWhiteSpace(s.ServerBaseUrl) ? "" : $" ({s.ServerBaseUrl})";
+
+        if (_engine.IsConnectedToServer)
+        {
+            CurrentPairingStatusBorder.Background = new SolidColorBrush(Color.FromRgb(236, 253, 245)); // #ECFDF5
+            CurrentPairingStatusBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(134, 239, 172)); // #86EFAC
+            CurrentPairingStatusTitle.Foreground = new SolidColorBrush(Color.FromRgb(22, 101, 52));     // #166534
+            CurrentPairingStatusDetail.Foreground = new SolidColorBrush(Color.FromRgb(21, 128, 61));    // #15803D
+            CurrentPairingStatusTitle.Text = $"✓ Đã ghép nối & Kết nối sẵn sàng: {serverLabel}{endpointLabel}";
+            CurrentPairingStatusDetail.Text = "Bạn KHÔNG cần quét hay nhập lại mã PIN — cấu hình này tự động duy trì qua mọi lần khởi động máy và cập nhật phiên bản mới.";
+            BtnQuickReconnectServer.Content = "Kiểm tra lại";
+            BtnQuickReconnectServer.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CurrentPairingStatusBorder.Background = new SolidColorBrush(Color.FromRgb(255, 251, 235)); // #FFFBEB
+            CurrentPairingStatusBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(252, 211, 77));  // #FCD34D
+            CurrentPairingStatusTitle.Foreground = new SolidColorBrush(Color.FromRgb(146, 64, 14));     // #92400E
+            CurrentPairingStatusDetail.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));      // #B45309
+            CurrentPairingStatusTitle.Text = $"⟳ Đã ghi nhớ Máy chủ: {serverLabel}{endpointLabel} — {_engine.ConnectionSummaryVi}";
+            CurrentPairingStatusDetail.Text = "Phần mềm đang tự động đồng bộ kết nối ngầm với Máy chủ đã ghép nối (không cần nhập lại mã PIN).";
+            BtnQuickReconnectServer.Content = "Kết nối lại ngay";
+            BtnQuickReconnectServer.Visibility = Visibility.Visible;
+        }
+    }
+
+    private async void OnQuickReconnectServerClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            BtnQuickReconnectServer.IsEnabled = false;
+            BtnQuickReconnectServer.Content = "Đang kết nối...";
+            await _engine.TryConnectOrRediscoverAsync();
+            await LoadAllStateAsync();
+        }
+        finally
+        {
+            BtnQuickReconnectServer.IsEnabled = true;
+            await RefreshPairingStatusBannerAsync();
+        }
     }
 
     private async Task RefreshQueueAndHistoryTablesAsync()

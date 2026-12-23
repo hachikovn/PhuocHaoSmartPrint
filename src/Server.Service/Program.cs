@@ -157,6 +157,13 @@ v1.MapPost("/clients/pair", async (PairClientRequest req, HttpContext ctx, Serve
     return res.Success ? Results.Ok(res) : Results.BadRequest(res);
 }).AllowAnonymous().RequireRateLimiting("PairingLimiter");
 
+v1.MapPost("/clients/verify-rebind", async (VerifyClientRebindRequest req, HttpContext ctx, ServerCoreOrchestrator orch, CancellationToken ct) =>
+{
+    var remoteIp = ExtractCleanRemoteIp(ctx, "");
+    var res = await orch.VerifyClientCertRebindAsync(req, remoteIp, ct);
+    return res.Verified ? Results.Ok(res) : Results.Unauthorized();
+}).AllowAnonymous().RequireRateLimiting("PairingLimiter");
+
 v1.MapPost("/clients/heartbeat", async (ClientHeartbeatRequest req, ClaimsPrincipal user, HttpContext ctx, ServerCoreOrchestrator orch, CancellationToken ct) =>
 {
     var clientId = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";

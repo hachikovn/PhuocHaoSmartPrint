@@ -450,4 +450,57 @@ public class CoreAndSecurityUnitTests
         Assert.Equal(198.0, custom6Mm.DestWidthMm, 1);
         Assert.Equal(285.0, custom6Mm.DestHeightMm, 1);
     }
+
+    [Fact]
+    public void PersistentServerCert_MachineDpapiBackup_And_HmacMutualRebind_PreservePairingAcrossUpgrades()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"PhuocHao_PersistPair_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            // 1. Server TLS certificate must keep the exact same SHA-256 thumbprint across restarts & upgrades,
+            //    even if legacy user-scoped server-tls.pwd is removed (relying on LocalMachine server-tls.machine.pwd)!
+            string thumb1;
+            using (var res1 = SelfSignedTlsCertManager.GetOrCreateServerCertificate(tempDir, "SRV-MAY01-TEST").Certificate)
+            {
+                thumb1 = SelfSignedTlsCertManager.GetSha256Thumbprint(res1);
+            }
+
+            var legacyPwd = Path.Combine(tempDir, "Security", "server-tls.pwd");
+            if (File.Exists(legacyPwd))
+                File.Delete(legacyPwd);
+
+            string thumb2;
+            using (var res2 = SelfSignedTlsCertManager.GetOrCreateServerCertificate(tempDir, "SRV-MAY01-TEST").Certificate)
+            {
+                thumb2 = SelfSignedTlsCertManager.GetSha256Thumbprint(res2);
+            }
+            Assert.Equal(thumb1, thumb2);
+
+            // 2. Machine-DPAPI string backup round-trips cleanly for SQLite ProtectedAccessToken
+            var rawToken = Sha256Helper.GenerateSecureToken(32);
+            var protectedStr = DpapiSecretStore.ProtectMachineString(rawToken);
+            Assert.NotEqual(rawToken, protectedStr);
+            Assert.Equal(rawToken, DpapiSecretStore.UnprotectMachineString(protectedStr));
+
+            // 3. Zero-knowledge Mutual HMAC Rebind Proof succeeds for genuine paired client+server and rejects tampering
+            var tokenHashHex = Sha256Helper.ComputeBytesSha256(System.Text.Encoding.UTF8.GetBytes(rawToken));
+            var nonce = Sha256Helper.GenerateSecureToken(24);
+            var clientProof = HmacRebindProofHelper.ComputeClientProofHex(tokenHashHex, "PH-CLIENT-01", "SRV-MAY01-TEST", thumb2, nonce);
+            var serverProof = HmacRebindProofHelper.ComputeServerProofHex(tokenHashHex, "PH-CLIENT-01", "SRV-MAY01-TEST", thumb2, nonce);
+
+            Assert.NotEqual(clientProof, serverProof); // strict domain separation
+            Assert.True(HmacRebindProofHelper.FixedTimeHexEquals(
+                clientProof,
+                HmacRebindProofHelper.ComputeClientProofHex(tokenHashHex, "PH-CLIENT-01", "SRV-MAY01-TEST", thumb2, nonce)));
+
+            var wrongTokenHash = Sha256Helper.ComputeBytesSha256("wrong-token"u8);
+            var forgedProof = HmacRebindProofHelper.ComputeServerProofHex(wrongTokenHash, "PH-CLIENT-01", "SRV-MAY01-TEST", thumb2, nonce);
+            Assert.False(HmacRebindProofHelper.FixedTimeHexEquals(serverProof, forgedProof));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
 }

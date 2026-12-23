@@ -50,11 +50,13 @@ public partial class App : System.Windows.Application
         };
 
         bool isAutoStart = e.Args.Any(a => string.Equals(a, "--autostart", StringComparison.OrdinalIgnoreCase));
+        bool isPostInstall = e.Args.Any(a => string.Equals(a, "--postinstall", StringComparison.OrdinalIgnoreCase));
 
         _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out bool createdNew);
         if (!createdNew)
         {
-            if (!isAutoStart)
+            // Only open window when user explicitly clicked Desktop/Start Menu shortcut!
+            if (!isAutoStart && !isPostInstall)
             {
                 try
                 {
@@ -99,7 +101,7 @@ public partial class App : System.Windows.Application
         InitializeNotifyIcon();
 
         _ipcListenCts = new CancellationTokenSource();
-        _showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowClientWindowEventName);
+        _showWindowEvent = CreateCrossElevationAutoResetEvent(ShowClientWindowEventName);
         _ = Task.Run(() => ListenForShowWindowSignalLoop(_ipcListenCts.Token));
         _ = Task.Run(() => PeriodicUpdateCheckLoopAsync(_ipcListenCts.Token));
 
@@ -108,11 +110,33 @@ public partial class App : System.Windows.Application
             _ = Task.Run(() => SubscribeToExternalServicePipeAsync(_ipcListenCts.Token));
         }
 
-        // Show window automatically if launched manually by user OR if never paired yet!
-        if (!isAutoStart || string.IsNullOrWhiteSpace(settings.PairedServerId))
+        // Window visibility rules:
+        // 1) --autostart (Windows boot/logon): ALWAYS stay hidden in System Tray only!
+        // 2) --postinstall (Installer finished): ONLY show window on first-time fresh install when never paired yet; stay hidden on upgrades!
+        // 3) Direct user launch (Desktop/Start Menu shortcut): ALWAYS show window!
+        bool isAlreadyPaired = !string.IsNullOrWhiteSpace(settings.PairedServerId);
+        if (!isAutoStart && (!isPostInstall || !isAlreadyPaired))
         {
             OpenSettingsTab(0);
         }
+    }
+
+    private static EventWaitHandle CreateCrossElevationAutoResetEvent(string name)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                var security = new System.Security.AccessControl.EventWaitHandleSecurity();
+                security.AddAccessRule(new System.Security.AccessControl.EventWaitHandleAccessRule(
+                    new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.AuthenticatedUserSid, null),
+                    System.Security.AccessControl.EventWaitHandleRights.FullControl,
+                    System.Security.AccessControl.AccessControlType.Allow));
+                return EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, name, out _, security);
+            }
+            catch { }
+        }
+        return new EventWaitHandle(false, EventResetMode.AutoReset, name);
     }
 
     private void InitializeNotifyIcon()

@@ -48,6 +48,7 @@ public partial class App : System.Windows.Application
         };
 
         bool isAutoStart = e.Args.Any(a => string.Equals(a, "--autostart", StringComparison.OrdinalIgnoreCase));
+        bool isPostInstall = e.Args.Any(a => string.Equals(a, "--postinstall", StringComparison.OrdinalIgnoreCase));
         var prefs = ServerUiPreferences.Load();
         if (isAutoStart && !prefs.StartWithWindows)
         {
@@ -58,18 +59,21 @@ public partial class App : System.Windows.Application
         _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out bool createdNew);
         if (!createdNew)
         {
-            // Signal existing hidden/minimized instance to pop up to the foreground
-            try
+            // Only pop open the existing hidden tray instance when the user explicitly clicked the Desktop/Start Menu shortcut!
+            if (!isAutoStart && !isPostInstall)
             {
-                using var evt = EventWaitHandle.OpenExisting(ShowWindowEventName);
-                evt.Set();
+                try
+                {
+                    using var evt = EventWaitHandle.OpenExisting(ShowWindowEventName);
+                    evt.Set();
+                }
+                catch { }
             }
-            catch { }
             Shutdown();
             return;
         }
 
-        _showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowEventName);
+        _showWindowEvent = CreateCrossElevationAutoResetEvent(ShowWindowEventName);
         _ipcEventCts = new CancellationTokenSource();
         _ = Task.Run(() => ListenForShowSignalLoop(_ipcEventCts.Token));
 
@@ -85,12 +89,70 @@ public partial class App : System.Windows.Application
         InitializeServerTrayIcon();
         EnsureMainWindowCreated();
 
-        if (!isAutoStart)
+        if (!isAutoStart && !isPostInstall)
         {
+            // User explicitly launched from Desktop or Start Menu shortcut -> always show dashboard
+            if (!prefs.HasCompletedFirstInstall)
+            {
+                prefs.HasCompletedFirstInstall = true;
+                prefs.Save();
+            }
             ShowAndActivateMainWindow();
+            await _viewModel.InitializeAsync();
         }
+        else
+        {
+            // Windows Startup (--autostart) or Installer completion (--postinstall): initialize silently in System Tray!
+            await _viewModel.InitializeAsync();
 
-        await _viewModel.InitializeAsync();
+            if (isPostInstall && !prefs.HasCompletedFirstInstall)
+            {
+                bool alreadyConfiguredBefore = _viewModel.TotalClientsCount > 0 || IsPreExistingServerDataDirectory();
+                prefs.HasCompletedFirstInstall = true;
+                prefs.Save();
+
+                if (!alreadyConfiguredBefore)
+                {
+                    // First-time fresh Server installation -> open dashboard once so Admin sees IP & Pairing PIN!
+                    ShowAndActivateMainWindow("Overview");
+                }
+            }
+        }
+    }
+
+    private static bool IsPreExistingServerDataDirectory()
+    {
+        try
+        {
+            var dbFile = Path.Combine(AppPaths.GetServerDataRoot(), "server.db");
+            if (!File.Exists(dbFile))
+                return false;
+
+            var age = DateTimeOffset.UtcNow - File.GetCreationTimeUtc(dbFile);
+            return age > TimeSpan.FromMinutes(5);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static EventWaitHandle CreateCrossElevationAutoResetEvent(string name)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                var security = new System.Security.AccessControl.EventWaitHandleSecurity();
+                security.AddAccessRule(new System.Security.AccessControl.EventWaitHandleAccessRule(
+                    new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.AuthenticatedUserSid, null),
+                    System.Security.AccessControl.EventWaitHandleRights.FullControl,
+                    System.Security.AccessControl.AccessControlType.Allow));
+                return EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, name, out _, security);
+            }
+            catch { }
+        }
+        return new EventWaitHandle(false, EventResetMode.AutoReset, name);
     }
 
     private void OnMainWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)

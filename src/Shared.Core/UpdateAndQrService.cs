@@ -244,10 +244,10 @@ public static class AppUpdateService
                 }
             }
 
-            // Launch Inno Setup installer in streamlined upgrade mode (/CLOSEAPPLICATIONS)
+            // Launch Inno Setup installer in streamlined silent upgrade mode (/SILENT /CLOSEAPPLICATIONS)
             Process.Start(new ProcessStartInfo(targetFile)
             {
-                Arguments = "/CLOSEAPPLICATIONS",
+                Arguments = "/SILENT /CLOSEAPPLICATIONS",
                 UseShellExecute = true
             });
 

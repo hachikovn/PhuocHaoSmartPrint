@@ -6,7 +6,7 @@
   #define OutputInstallerDir "..\..\artifacts\installers"
 #endif
 #ifndef AppVersion
-  #define AppVersion "1.1.8"
+  #define AppVersion "1.1.9"
 #endif
 
 [Setup]
@@ -64,8 +64,8 @@ Filename: "sc.exe"; Parameters: "failure PhuocHaoPrintClientSvc reset= 86400 act
 Filename: "sc.exe"; Parameters: "start PhuocHaoPrintClientSvc"; Flags: runhidden waituntilterminated
 Filename: "icacls.exe"; Parameters: """C:\ProgramData\PhuocHaoSmartPrint\Client"" /grant *S-1-5-11:(OI)(CI)M /T /C"; Flags: runhidden waituntilterminated
 
-; Start System Tray Agent (opens Pairing Wizard automatically on first run)
-Filename: "{app}\PhuocHao.PrintClient.Tray.exe"; Description: "Khởi động Phước Hào Print Client & Ghép nối Máy chủ"; Flags: nowait postinstall skipifsilent
+; Start System Tray Agent (opens Pairing Wizard ONLY on first-time fresh install; stays in System Tray & auto-reconnects on upgrades!)
+Filename: "{app}\PhuocHao.PrintClient.Tray.exe"; Parameters: "--postinstall"; Description: "Khởi động Phước Hào Print Client (Chạy ngầm trên khay hệ thống)"; Flags: nowait postinstall runasoriginaluser
 Filename: "{app}\README.txt"; Description: "Xem hướng dẫn sử dụng & ghép nối (README.txt)"; Flags: postinstall shellexec skipifsilent unchecked
 
 [UninstallRun]
