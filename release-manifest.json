@@ -1,10 +1,10 @@
 {
-    "version":  "1.1.10",
-    "publishedAtUtc":  "2026-12-30T06:07:51.0841256+00:00",
-    "releaseNotesVi":  "Sửa lỗi máy in phun màu EPSON L1210 / L3250 nhận tín hiệu (nháy đèn) nhưng không kéo giấy (giữ chuẩn DEVMODE 360 DPI gốc, không đè dmFormName nội bộ, truyền ảnh cắt khung an toàn theo dải 512 dòng) và đồng bộ xem trước khay in không viền.",
-    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.10/PhuocHao-PrintServer-Setup.exe",
-    "serverInstallerSha256":  "eee90826d98c056c15b5e12f00fd0304001b0fa88fcecefd67e680b00e44ee5d",
-    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.10/PhuocHao-PrintClient-Setup.exe",
-    "clientInstallerSha256":  "a4b230b6b1a5cb3bae0f685a3c192c56aa32f8321346a0431025928c52765536",
-    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.10"
+    "version":  "1.1.11",
+    "publishedAtUtc":  "2026-12-30T06:47:01.9878422+00:00",
+    "releaseNotesVi":  "Hỗ trợ kéo giấy bình thường khi in trang trắng trên máy in phun EPSON L1210 / L3250 (đồng bộ hành vi với cơ chế share máy in mặc định của Windows, không bị bộ lọc Session 0 nuốt trang trắng) và tách vùng đệm an toàn cho DEVMODE.",
+    "serverInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.11/PhuocHao-PrintServer-Setup.exe",
+    "serverInstallerSha256":  "6de0ad3d1dc6daf684f0be0c125609884a61d534b6bdfe2ded202e6567d73cd2",
+    "clientInstallerUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/download/v1.1.11/PhuocHao-PrintClient-Setup.exe",
+    "clientInstallerSha256":  "1ff61ce9f3f62b711a2eda0f9710be3f88bef66a80bf86b237787d3f46d6ef49",
+    "releasePageUrl":  "https://github.com/hachikovn/PhuocHaoSmartPrint/releases/tag/v1.1.11"
 }

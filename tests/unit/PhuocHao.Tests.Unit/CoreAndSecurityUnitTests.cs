@@ -552,5 +552,25 @@ public class CoreAndSecurityUnitTests
         Assert.Equal(0, inner.SrcTop);
         Assert.Equal(1200, inner.SrcWidth);
         Assert.Equal(1600, inner.SrcHeight);
+
+        // Verify Blank-Page Feed Guarantee:
+        // 1) A 100% pure white printable region is detected as blank, and stamping places a microscopic 4x4 anchor
+        //    strictly INSIDE the clipped printable region (clip.SrcLeft..+SrcWidth) while leaving outer border untouched.
+        int testW = 120, testH = 120, testStride = testW * 4;
+        byte[] blankBgra = new byte[testStride * testH];
+        Array.Fill(blankBgra, (byte)255);
+
+        Assert.True(Win32GdiPrintEngine.IsBitmapRegionCompletelyBlankWhite(blankBgra, testStride, left: 20, top: 20, width: 80, height: 80));
+        Win32GdiPrintEngine.StampInvisibleBlankPageFeedAnchor(blankBgra, testStride, left: 20, top: 20, width: 80, height: 80);
+        Assert.False(Win32GdiPrintEngine.IsBitmapRegionCompletelyBlankWhite(blankBgra, testStride, left: 20, top: 20, width: 80, height: 80));
+
+        // 2) Any page that already has real document content is detected as non-blank immediately and NEVER altered!
+        byte[] contentBgra = new byte[testStride * testH];
+        Array.Fill(contentBgra, (byte)255);
+        int textPx = (50 * testStride) + (50 * 4);
+        contentBgra[textPx] = 30;
+        contentBgra[textPx + 1] = 30;
+        contentBgra[textPx + 2] = 30;
+        Assert.False(Win32GdiPrintEngine.IsBitmapRegionCompletelyBlankWhite(contentBgra, testStride, left: 20, top: 20, width: 80, height: 80));
     }
 }

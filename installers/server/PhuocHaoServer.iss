@@ -6,7 +6,7 @@
   #define OutputInstallerDir "..\..\artifacts\installers"
 #endif
 #ifndef AppVersion
-  #define AppVersion "1.1.10"
+  #define AppVersion "1.1.11"
 #endif
 
 [Setup]
@@ -66,7 +66,7 @@ Filename: "sc.exe"; Parameters: "failure PhuocHaoPrintServerSvc reset= 86400 act
 Filename: "sc.exe"; Parameters: "start PhuocHaoPrintServerSvc"; Flags: runhidden waituntilterminated
 
 ; Launch Admin Tray Agent (opens Dashboard automatically ONLY on first-time fresh install; stays in System Tray on upgrades!)
-Filename: "{app}\PhuocHao.PrintServer.Desktop.exe"; Parameters: "--postinstall"; Description: "Khởi động Phước Hào Print Server (Chạy ngầm trên khay hệ thống)"; Flags: nowait postinstall
+Filename: "{app}\PhuocHao.PrintServer.Desktop.exe"; Parameters: "--postinstall"; Description: "Khởi động Phước Hào Print Server (Chạy ngầm trên khay hệ thống)"; Flags: nowait postinstall runasoriginaluser
 Filename: "{app}\README.txt"; Description: "Xem hướng dẫn sử dụng & cấu hình tường lửa ESET/Antivirus (README.txt)"; Flags: postinstall shellexec skipifsilent unchecked
 
 [UninstallRun]

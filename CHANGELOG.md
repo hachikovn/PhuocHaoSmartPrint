@@ -1,5 +1,13 @@
 # LỊCH SỬ THAY ĐỔI (CHANGELOG)
 
+## [1.1.11] — 2026-12-30
+
+### Hỗ trợ Kéo Giấy Bình Thường Khi In Trang Trắng trên Máy in Phun `EPSON L1210 / L3250` (Đồng bộ Hành vi với Windows Print Share)
+- **Khắc phục hiện tượng driver Epson ESC/P-R trong `Session 0` tự nuốt trang trắng (`Win32GdiPrintEngine.cs`)**:
+  - Khi in qua Windows Print Share từ Word/Notepad, ứng dụng gửi lệnh văn bản GDI (`TextOutW`) dưới hồ sơ người dùng nên máy vẫn kéo giấy trắng; ngược lại khi xuất qua PDF thuần ảnh raster trắng `100% #FFFFFF` trong dịch vụ nền `Session 0` (`LocalSystem`), bộ lọc *Skip Blank Page* của Epson thấy `0` điểm mực nên bỏ qua lệnh nạp giấy.
+  - Bổ sung `IsBitmapRegionCompletelyBlankWhite` & `StampInvisibleBlankPageFeedAnchor`: chỉ kích hoạt khi toàn bộ vùng in của trang trắng `100%` trên máy in phun/laser (tuyệt đối **không** chạm tới trang có nội dung và **không** gõ kim trên máy in kim `LQ-310`), tự động kèm bản ghi GDI `TextOutW(" ")` và điểm neo vi mô `0.28 mm` vô hình với mắt thường (`>92.5%` độ phản xạ trắng) giúp `EPSON L1210` & `EPSON L3250` luôn kéo và đẩy trang giấy trắng ra đúng như cơ chế chia sẻ máy in mặc định của Windows (cả ở chế độ in Màu lẫn Đen trắng).
+- **Tách riêng 2 vùng đệm `pDevModeIn` / `pDevModeOut` khi gọi `DocumentPropertiesW` & Chuẩn hóa quyền `runasoriginaluser` trên bộ cài Server**.
+
 ## [1.1.10] — 2026-12-30
 
 ### Sửa Lỗi Máy in Phun Màu `EPSON L1210 / L3250` Nháy Đèn Nhưng Không Kéo Giấy & Đồng bộ Khay In Không Viền

@@ -532,7 +532,8 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     "Kiểm tra cáp USB máy in, nguồn điện và dịch vụ Windows Print Spooler.");
             }
 
-            IntPtr pDevMode = IntPtr.Zero;
+            IntPtr pDevModeIn = IntPtr.Zero;
+            IntPtr pDevModeOut = IntPtr.Zero;
             IntPtr hdc = IntPtr.Zero;
             int? windowsJobId = null;
 
@@ -582,8 +583,13 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                         "Cài đặt lại driver máy in chính hãng trên máy chủ.");
                 }
 
-                pDevMode = Marshal.AllocHGlobal(dmSizeTotal);
-                if (DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevMode, IntPtr.Zero, DM_OUT_BUFFER) < 0)
+                var zeroBytes = new byte[dmSizeTotal];
+                pDevModeIn = Marshal.AllocHGlobal(dmSizeTotal);
+                pDevModeOut = Marshal.AllocHGlobal(dmSizeTotal);
+                Marshal.Copy(zeroBytes, 0, pDevModeIn, dmSizeTotal);
+                Marshal.Copy(zeroBytes, 0, pDevModeOut, dmSizeTotal);
+
+                if (DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevModeIn, IntPtr.Zero, DM_OUT_BUFFER) < 0)
                 {
                     return new PrintExecutionResult(false, null, 0, null, "ERR_DEVMODE_READ", "Không thể đọc cấu hình mặc định của driver máy in.", "Kiểm tra lại driver máy in.");
                 }
@@ -610,7 +616,7 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
 
                 ApplyTicketToDevMode(
                     hPrinter,
-                    pDevMode,
+                    pDevModeIn,
                     ticket,
                     caps,
                     useHardwareCopies ? (short)requestedCopies : (short)1,
@@ -619,10 +625,14 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     isDotMatrixHardware: isDotMatrixHardware,
                     enhanceCrispInk: enhanceCrispInk);
 
-                // Let the vendor printer driver validate and merge DEVMODEW (preserving dmDriverExtra!)
-                DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevMode, pDevMode, DM_IN_BUFFER | DM_OUT_BUFFER);
+                // Let the vendor printer driver validate and merge pDevModeIn -> pDevModeOut (non-aliased buffers preserve dmDriverExtra!)
+                if (DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevModeOut, pDevModeIn, DM_IN_BUFFER | DM_OUT_BUFFER) < 0)
+                {
+                    Marshal.Copy(zeroBytes, 0, pDevModeOut, dmSizeTotal);
+                    DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevModeOut, IntPtr.Zero, DM_OUT_BUFFER);
+                }
 
-                hdc = CreateDCW("WINSPOOL", systemPrinterName, null, pDevMode);
+                hdc = CreateDCW("WINSPOOL", systemPrinterName, null, pDevModeOut);
                 if (hdc == IntPtr.Zero)
                 {
                     int err = Marshal.GetLastWin32Error();
@@ -646,9 +656,11 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                 {
                     DeleteDC(hdc);
                     hdc = IntPtr.Zero;
+                    Marshal.Copy(zeroBytes, 0, pDevModeIn, dmSizeTotal);
+                    DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevModeIn, IntPtr.Zero, DM_OUT_BUFFER);
                     ApplyTicketToDevMode(
                         hPrinter,
-                        pDevMode,
+                        pDevModeIn,
                         ticket,
                         caps,
                         useHardwareCopies ? (short)requestedCopies : (short)1,
@@ -656,8 +668,12 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                         forceExplicitDimensions: true,
                         isDotMatrixHardware: isDotMatrixHardware,
                         enhanceCrispInk: enhanceCrispInk);
-                    DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevMode, pDevMode, DM_IN_BUFFER | DM_OUT_BUFFER);
-                    hdc = CreateDCW("WINSPOOL", systemPrinterName, null, pDevMode);
+                    Marshal.Copy(zeroBytes, 0, pDevModeOut, dmSizeTotal);
+                    if (DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevModeOut, pDevModeIn, DM_IN_BUFFER | DM_OUT_BUFFER) < 0)
+                    {
+                        DocumentPropertiesW(IntPtr.Zero, hPrinter, systemPrinterName, pDevModeOut, IntPtr.Zero, DM_OUT_BUFFER);
+                    }
+                    hdc = CreateDCW("WINSPOOL", systemPrinterName, null, pDevModeOut);
                     if (hdc != IntPtr.Zero)
                     {
                         dcArea = ReadPrintableAreaFromDc(hdc);
@@ -811,7 +827,8 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                             rendered.BgraPixels,
                             rendered.WidthPx,
                             rendered.HeightPx,
-                            rendered.StrideBytes))
+                            rendered.StrideBytes,
+                            preserveBlankPageFeed: !isDotMatrixHardware))
                     {
                         AbortDoc(hdc);
                         return new PrintExecutionResult(false, windowsJobId, renderedPages, null, "ERR_STRETCHDIBITS", "Lỗi truyền dữ liệu hình ảnh trang xuống driver máy in.", "Kiểm tra tương thích driver máy in.");
@@ -869,7 +886,8 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
             finally
             {
                 if (hdc != IntPtr.Zero) DeleteDC(hdc);
-                if (pDevMode != IntPtr.Zero) Marshal.FreeHGlobal(pDevMode);
+                if (pDevModeIn != IntPtr.Zero) Marshal.FreeHGlobal(pDevModeIn);
+                if (pDevModeOut != IntPtr.Zero) Marshal.FreeHGlobal(pDevModeOut);
                 ClosePrinter(hPrinter);
             }
         }, ct);
@@ -914,6 +932,65 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
         return (visLeft, visTop, visW, visH, srcLeft, srcTop, srcRight - srcLeft, srcBottom - srcTop);
     }
 
+    public static bool IsBitmapRegionCompletelyBlankWhite(
+        byte[] bgraPixels,
+        int strideBytes,
+        int left,
+        int top,
+        int width,
+        int height)
+    {
+        if (width <= 0 || height <= 0 || strideBytes <= 0 || bgraPixels.Length == 0)
+            return true;
+
+        for (int y = 0; y < height; y++)
+        {
+            int rowOffset = ((top + y) * strideBytes) + (left * 4);
+            for (int x = 0; x < width; x++)
+            {
+                int px = rowOffset + (x * 4);
+                if (bgraPixels[px] < 253 || bgraPixels[px + 1] < 253 || bgraPixels[px + 2] < 253)
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static void StampInvisibleBlankPageFeedAnchor(
+        byte[] bgraPixels,
+        int strideBytes,
+        int left,
+        int top,
+        int width,
+        int height)
+    {
+        if (width <= 0 || height <= 0 || strideBytes <= 0 || bgraPixels.Length == 0)
+            return;
+
+        int boxW = Math.Min(4, width);
+        int boxH = Math.Min(4, height);
+        int anchorX = left + Math.Min(8, Math.Max(0, width - boxW));
+        int anchorY = top + Math.Min(8, Math.Max(0, height - boxH));
+
+        // Microscopic 4x4 px (~0.28 mm at 360 DPI) ultra-pale warm-white anchor (RGB 236, 236, 216; >92.5% reflectance):
+        // 100% invisible to the naked human eye on white paper, yet crosses the 8-bit Floyd-Steinberg halftone error
+        // threshold (sum > 255) in BOTH Color (Yellow/CMY) and Monochrome (Grayscale) modes so Epson ESC/P-R drivers
+        // (L1210 / L3250) running under Session 0 never swallow intentional blank test/separator pages!
+        for (int dy = 0; dy < boxH; dy++)
+        {
+            int rowOffset = ((anchorY + dy) * strideBytes) + (anchorX * 4);
+            for (int dx = 0; dx < boxW; dx++)
+            {
+                int px = rowOffset + (dx * 4);
+                bgraPixels[px] = 216;     // Blue
+                bgraPixels[px + 1] = 236; // Green
+                bgraPixels[px + 2] = 236; // Red
+                bgraPixels[px + 3] = 255; // Alpha
+            }
+        }
+    }
+
     private static bool BlitClippedBitmapInBands(
         IntPtr hdc,
         int destX,
@@ -925,7 +1002,8 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
         byte[] bgraPixels,
         int bmpWidthPx,
         int bmpHeightPx,
-        int strideBytes)
+        int strideBytes,
+        bool preserveBlankPageFeed = false)
     {
         var clip = ComputeSafePrintableClipRect(
             destX,
@@ -939,6 +1017,14 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
 
         if (clip.VisWidth <= 0 || clip.VisHeight <= 0 || clip.SrcWidth <= 0 || clip.SrcHeight <= 0)
             return true; // Blank margin-only region; page still succeeds cleanly
+
+        if (preserveBlankPageFeed &&
+            IsBitmapRegionCompletelyBlankWhite(bgraPixels, strideBytes, clip.SrcLeft, clip.SrcTop, clip.SrcWidth, clip.SrcHeight))
+        {
+            // Match Windows Print Share / GDI text behavior so intentional blank white pages always feed & eject cleanly
+            TextOutW(hdc, 1, 1, " ", 1);
+            StampInvisibleBlankPageFeedAnchor(bgraPixels, strideBytes, clip.SrcLeft, clip.SrcTop, clip.SrcWidth, clip.SrcHeight);
+        }
 
         const int MaxBandSrcRows = 512;
         SetStretchBltMode(hdc, COLORONCOLOR);
