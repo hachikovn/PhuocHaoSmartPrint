@@ -153,7 +153,15 @@ public sealed class PrintDialogViewModel : ObservableObject
         }
     }
 
-    public PaperBinOptionDto? SelectedBin { get => _selectedBin; set => SetProperty(ref _selectedBin, value); }
+    public PaperBinOptionDto? SelectedBin
+    {
+        get => _selectedBin;
+        set
+        {
+            if (SetProperty(ref _selectedBin, value) && !_suppressPreviewRender)
+                _ = RenderPreviewAsync();
+        }
+    }
     public PrintResolutionOptionDto? SelectedResolution { get => _selectedResolution; set => SetProperty(ref _selectedResolution, value); }
 
     public bool IsPortrait
@@ -659,6 +667,16 @@ public sealed class PrintDialogViewModel : ObservableObject
         bool crispDotMatrix = densityMode != DotMatrixInkDensityMode.NormalOriginal;
         double edgeMarginMm = TargetEdgeMarginMm;
         var hwMargins = SelectedPrinter?.Capabilities.DefaultPrintableArea;
+        if (hwMargins is not null && IsBorderlessTrayOrPaperSelected(SelectedBin, SelectedPaper))
+        {
+            hwMargins = new PrintableAreaMmDto(
+                hwMargins.PhysicalWidthMm,
+                hwMargins.PhysicalHeightMm,
+                0.0,
+                0.0,
+                hwMargins.PhysicalWidthMm,
+                hwMargins.PhysicalHeightMm);
+        }
         bool cropFourMargins = fitMode is PageFitMode.TightEdgeToEdge or PageFitMode.StretchFillEdgeToEdge;
 
         var (srcWMm, srcHMm, cropRegion) = await Task.Run(() =>
@@ -757,6 +775,23 @@ public sealed class PrintDialogViewModel : ObservableObject
             sheetStride);
         bitmapSource.Freeze();
         PreviewImage = bitmapSource;
+    }
+
+    private static bool IsBorderlessTrayOrPaperSelected(PaperBinOptionDto? bin, PaperSizeOptionDto? paper)
+    {
+        static bool ContainsBorderlessKeyword(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return false;
+            return text.Contains("ko viền", StringComparison.OrdinalIgnoreCase)
+                   || text.Contains("không viền", StringComparison.OrdinalIgnoreCase)
+                   || text.Contains("tràn viền", StringComparison.OrdinalIgnoreCase)
+                   || text.Contains("borderless", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return ContainsBorderlessKeyword(bin?.Name)
+               || ContainsBorderlessKeyword(paper?.Name)
+               || ContainsBorderlessKeyword(paper?.DisplayName);
     }
 
     private void UpdatePreviewDimensions(double? paperWMm = null, double? paperHMm = null)

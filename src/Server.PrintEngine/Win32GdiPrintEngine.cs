@@ -154,9 +154,11 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
         if (landscapeRot is not (90 or 270)) landscapeRot = 90;
 
         short defaultPaperId = 9; // A4
+        int nativeDpiX = 300;
+        int nativeDpiY = 300;
         PrintableAreaMmDto printableArea = new(210, 297, 4.2, 4.2, 201.6, 288.6);
 
-        // Read default DEVMODE + hardware printable margins via CreateDCW
+        // Read default DEVMODE + hardware printable margins + native GDI DPI via CreateDCW
         if (OpenPrinterW(systemPrinterName, out var hPrinter, IntPtr.Zero) && hPrinter != IntPtr.Zero)
         {
             try
@@ -177,6 +179,8 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                             {
                                 try
                                 {
+                                    nativeDpiX = Math.Clamp(GetDeviceCaps(hdc, LOGPIXELSX), 72, 1200);
+                                    nativeDpiY = Math.Clamp(GetDeviceCaps(hdc, LOGPIXELSY), 72, 1200);
                                     printableArea = ReadPrintableAreaFromDc(hdc);
                                 }
                                 finally
@@ -200,7 +204,7 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
 
         var papers = ReadSupportedPapers(systemPrinterName, portName, defaultPaperId);
         var bins = ReadSupportedBins(systemPrinterName, portName);
-        var resolutions = ReadSupportedResolutions(systemPrinterName, portName);
+        var resolutions = ReadSupportedResolutions(systemPrinterName, portName, nativeDpiX, nativeDpiY);
 
         return new PrinterCapabilitiesDto(
             supportsDuplex,
@@ -345,7 +349,11 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
         return $"{cleanName} ({wMm:0.#} × {hMm:0.#} mm)";
     }
 
-    private static List<PrintResolutionOptionDto> ReadSupportedResolutions(string printer, string port)
+    private static List<PrintResolutionOptionDto> ReadSupportedResolutions(
+        string printer,
+        string port,
+        int nativeDpiX = 300,
+        int nativeDpiY = 300)
     {
         var list = new List<PrintResolutionOptionDto>();
         int count = DeviceCapabilitiesW(printer, port, DC_ENUMRESOLUTIONS, IntPtr.Zero, IntPtr.Zero);
@@ -375,8 +383,12 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
 
         if (list.Count == 0)
         {
-            list.Add(new PrintResolutionOptionDto(600, 600, "Bình thường (600 × 600 DPI)"));
-            list.Add(new PrintResolutionOptionDto(300, 300, "Bình thường (300 × 300 DPI)"));
+            // Proprietary ESC/P-R inkjet drivers (e.g. EPSON L1210 / L3250) return 0 for DC_ENUMRESOLUTIONS
+            // and operate at their true native MicroPiezo GDI DPI (360 x 360 DPI), NOT 600 DPI!
+            int safeX = nativeDpiX >= 72 ? nativeDpiX : 300;
+            int safeY = nativeDpiY >= 72 ? nativeDpiY : 300;
+            string tier = ClassifyQualityTierLabelVi(safeX, safeY);
+            list.Add(new PrintResolutionOptionDto(safeX, safeY, $"{tier} ({safeX} × {safeY} DPI)"));
         }
 
         // Order so Normal/Standard ("Bình thường", 300..600 DPI) comes FIRST as default,
@@ -584,6 +596,7 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                 int softwareOuterLoops = useHardwareCopies ? 1 : requestedCopies;
 
                 int maxCapDpiY = caps.Resolutions.Count > 0 ? caps.Resolutions.Max(r => r.DpiY) : 600;
+                bool driverEnumeratesResolutions = DeviceCapabilitiesW(systemPrinterName, portName, DC_ENUMRESOLUTIONS, IntPtr.Zero, IntPtr.Zero) > 0;
                 bool isDotMatrixHardware = PdfDocumentService.IsLikelyDotMatrixOrImpactPrinter(
                     $"{systemPrinterName} {driverName}",
                     caps.SupportsColor,
@@ -596,10 +609,12 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                 bool enhanceCrispInk = effectiveDensity != DotMatrixInkDensityMode.NormalOriginal;
 
                 ApplyTicketToDevMode(
+                    hPrinter,
                     pDevMode,
                     ticket,
                     caps,
                     useHardwareCopies ? (short)requestedCopies : (short)1,
+                    driverEnumeratesResolutions: driverEnumeratesResolutions,
                     forceExplicitDimensions: false,
                     isDotMatrixHardware: isDotMatrixHardware,
                     enhanceCrispInk: enhanceCrispInk);
@@ -620,20 +635,24 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
 
                 var dcArea = ReadPrintableAreaFromDc(hdc);
 
-                // Verify driver honored custom form height/width (e.g. Epson LQ-310 210 x 148.5 mm);
-                // if driver reverted to A4 (297mm), retry with explicit DM_PAPERWIDTH | DM_PAPERLENGTH override!
+                // Verify driver honored custom form height/width on dot-matrix / user-defined forms (e.g. Epson LQ-310 210 x 148.5 mm);
+                // never force DMPAPER_USER (256) override onto proprietary inkjet/laser standard papers!
+                short effectivePaperId = caps.PaperSizes.FirstOrDefault(p => p.PaperId == ticket.PaperId)?.PaperId ?? ticket.PaperId;
                 double expectedDcW = ticket.Orientation == PageOrientationMode.Landscape ? ticket.OutputHeightMm : ticket.OutputWidthMm;
                 double expectedDcH = ticket.Orientation == PageOrientationMode.Landscape ? ticket.OutputWidthMm : ticket.OutputHeightMm;
-                if (expectedDcW >= 20 && expectedDcH >= 20 &&
+                if ((isDotMatrixHardware || effectivePaperId == 256) &&
+                    expectedDcW >= 20 && expectedDcH >= 20 &&
                     (Math.Abs(dcArea.PhysicalHeightMm - expectedDcH) > 8.0 || Math.Abs(dcArea.PhysicalWidthMm - expectedDcW) > 8.0))
                 {
                     DeleteDC(hdc);
                     hdc = IntPtr.Zero;
                     ApplyTicketToDevMode(
+                        hPrinter,
                         pDevMode,
                         ticket,
                         caps,
                         useHardwareCopies ? (short)requestedCopies : (short)1,
+                        driverEnumeratesResolutions: driverEnumeratesResolutions,
                         forceExplicitDimensions: true,
                         isDotMatrixHardware: isDotMatrixHardware,
                         enhanceCrispInk: enhanceCrispInk);
@@ -645,16 +664,20 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     }
                 }
 
-                _logger.Information(
-                    "[PRINT-FORM] Printer='{Printer}', PaperId={PaperId}, FitMode={FitMode}, EdgeMargin={EdgeMargin:0.#}mm, Density={Density}, Requested=({ReqW:0.#}x{ReqH:0.#}mm, {Orient}), ActualHdc=({DcW:0.#}x{DcH:0.#}mm, Printable={PrW:0.#}x{PrH:0.#}mm)",
-                    systemPrinterName, ticket.PaperId, ticket.FitMode, ticket.TargetEdgeMarginMm, effectiveDensity, expectedDcW, expectedDcH, ticket.Orientation,
-                    dcArea.PhysicalWidthMm, dcArea.PhysicalHeightMm, dcArea.PrintableWidthMm, dcArea.PrintableHeightMm);
                 int dpiX = Math.Clamp(GetDeviceCaps(hdc, LOGPIXELSX), 72, 720);
                 int dpiY = Math.Clamp(GetDeviceCaps(hdc, LOGPIXELSY), 72, 720);
                 int dcOffX = GetDeviceCaps(hdc, PHYSICALOFFSETX);
                 int dcOffY = GetDeviceCaps(hdc, PHYSICALOFFSETY);
+                int horzRes = Math.Max(1, GetDeviceCaps(hdc, HORZRES));
+                int vertRes = Math.Max(1, GetDeviceCaps(hdc, VERTRES));
                 int hwDpiX = Math.Max(72, GetDeviceCaps(hdc, LOGPIXELSX));
                 int hwDpiY = Math.Max(72, GetDeviceCaps(hdc, LOGPIXELSY));
+
+                _logger.Information(
+                    "[PRINT-FORM] Printer='{Printer}', PaperId={PaperId}, BinId={BinId}, FitMode={FitMode}, EdgeMargin={EdgeMargin:0.#}mm, Density={Density}, EnumDpi={EnumDpi}, HwDpi=({DpiX}x{DpiY}), HorzVert=({Horz}x{Vert}), Requested=({ReqW:0.#}x{ReqH:0.#}mm, {Orient}), ActualHdc=({DcW:0.#}x{DcH:0.#}mm, Printable={PrW:0.#}x{PrH:0.#}mm)",
+                    systemPrinterName, ticket.PaperId, ticket.BinId, ticket.FitMode, ticket.TargetEdgeMarginMm, effectiveDensity,
+                    driverEnumeratesResolutions, hwDpiX, hwDpiY, horzRes, vertRes, expectedDcW, expectedDcH, ticket.Orientation,
+                    dcArea.PhysicalWidthMm, dcArea.PhysicalHeightMm, dcArea.PrintableWidthMm, dcArea.PrintableHeightMm);
 
                 var docInfo = new DOCINFOW
                 {
@@ -740,9 +763,9 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                     int destW = Math.Max(1, (int)Math.Round(placement.DestWidthMm * hwDpiX / 25.4));
                     int destH = Math.Max(1, (int)Math.Round(placement.DestHeightMm * hwDpiY / 25.4));
 
-                    // Support up to 720 DPI natively (1:1 device pixels when within 7020px bound, proportional clamp above 7020px)
-                    int renderDpiX = Math.Min(dpiX, 720);
-                    int renderDpiY = Math.Min(dpiY, 720);
+                    // Render crisp 1:1 device pixels up to 600 DPI (360x360 on Epson Inkjet, 360x180 on LQ-310, 600x600 on Laser)
+                    int renderDpiX = Math.Min(dpiX, 600);
+                    int renderDpiY = Math.Min(dpiY, 600);
                     double rawBmpW = placement.DestWidthMm * renderDpiX / 25.4;
                     double rawBmpH = placement.DestHeightMm * renderDpiY / 25.4;
                     double maxDim = Math.Max(rawBmpW, rawBmpH);
@@ -773,36 +796,22 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                         return new PrintExecutionResult(false, windowsJobId, renderedPages, null, "ERR_STARTPAGE", "Lỗi GDI StartPage khi gửi trang xuống máy in.", "Thử khởi động lại dịch vụ Print Spooler.");
                     }
 
-                    var bmi = new BITMAPINFO
-                    {
-                        bmiHeader = new BITMAPINFOHEADER
-                        {
-                            biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(),
-                            biWidth = rendered.WidthPx,
-                            biHeight = -rendered.HeightPx, // Top-down DIB
-                            biPlanes = 1,
-                            biBitCount = 32,
-                            biCompression = 0, // BI_RGB
-                            biSizeImage = (uint)rendered.BgraPixels.Length
-                        }
-                    };
-
-                    int scanLines = StretchDIBits(
-                        hdc,
-                        destX,
-                        destY,
-                        destW,
-                        destH,
-                        0,
-                        0,
-                        rendered.WidthPx,
-                        rendered.HeightPx,
-                        rendered.BgraPixels,
-                        ref bmi,
-                        DIB_RGB_COLORS,
-                        SRCCOPY);
-
-                    if (scanLines <= 0)
+                    // Pre-clip strictly to [0 .. HORZRES] x [0 .. VERTRES] and transmit in 512-row horizontal DIB bands!
+                    // Preserves 100% exact physical paper alignment of PhysicalSheetMatch while eliminating negative
+                    // coordinates (-dcOffX, -dcOffY) and oversized monolithic EMF records that cause Epson ESC/P-R
+                    // drivers (L1210 / L3250) to blink LED and drop the page raster without feeding paper.
+                    if (!BlitClippedBitmapInBands(
+                            hdc,
+                            destX,
+                            destY,
+                            destW,
+                            destH,
+                            horzRes,
+                            vertRes,
+                            rendered.BgraPixels,
+                            rendered.WidthPx,
+                            rendered.HeightPx,
+                            rendered.StrideBytes))
                     {
                         AbortDoc(hdc);
                         return new PrintExecutionResult(false, windowsJobId, renderedPages, null, "ERR_STRETCHDIBITS", "Lỗi truyền dữ liệu hình ảnh trang xuống driver máy in.", "Kiểm tra tương thích driver máy in.");
@@ -866,11 +875,169 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
         }, ct);
     }
 
+    public static (
+        int VisLeft,
+        int VisTop,
+        int VisWidth,
+        int VisHeight,
+        int SrcLeft,
+        int SrcTop,
+        int SrcWidth,
+        int SrcHeight) ComputeSafePrintableClipRect(
+            int destX,
+            int destY,
+            int destW,
+            int destH,
+            int horzRes,
+            int vertRes,
+            int bmpW,
+            int bmpH)
+    {
+        if (destW <= 0 || destH <= 0 || horzRes <= 0 || vertRes <= 0 || bmpW <= 0 || bmpH <= 0)
+            return (0, 0, 0, 0, 0, 0, 0, 0);
+
+        int visLeft = Math.Max(0, destX);
+        int visTop = Math.Max(0, destY);
+        int visRight = Math.Min(horzRes, destX + destW);
+        int visBottom = Math.Min(vertRes, destY + destH);
+
+        int visW = visRight - visLeft;
+        int visH = visBottom - visTop;
+        if (visW <= 0 || visH <= 0)
+            return (0, 0, 0, 0, 0, 0, 0, 0);
+
+        int srcLeft = Math.Clamp((int)Math.Round((visLeft - destX) * (double)bmpW / destW), 0, bmpW - 1);
+        int srcRight = Math.Clamp((int)Math.Round((visRight - destX) * (double)bmpW / destW), srcLeft + 1, bmpW);
+        int srcTop = Math.Clamp((int)Math.Round((visTop - destY) * (double)bmpH / destH), 0, bmpH - 1);
+        int srcBottom = Math.Clamp((int)Math.Round((visBottom - destY) * (double)bmpH / destH), srcTop + 1, bmpH);
+
+        return (visLeft, visTop, visW, visH, srcLeft, srcTop, srcRight - srcLeft, srcBottom - srcTop);
+    }
+
+    private static bool BlitClippedBitmapInBands(
+        IntPtr hdc,
+        int destX,
+        int destY,
+        int destW,
+        int destH,
+        int horzRes,
+        int vertRes,
+        byte[] bgraPixels,
+        int bmpWidthPx,
+        int bmpHeightPx,
+        int strideBytes)
+    {
+        var clip = ComputeSafePrintableClipRect(
+            destX,
+            destY,
+            destW,
+            destH,
+            horzRes,
+            vertRes,
+            bmpWidthPx,
+            bmpHeightPx);
+
+        if (clip.VisWidth <= 0 || clip.VisHeight <= 0 || clip.SrcWidth <= 0 || clip.SrcHeight <= 0)
+            return true; // Blank margin-only region; page still succeeds cleanly
+
+        const int MaxBandSrcRows = 512;
+        SetStretchBltMode(hdc, COLORONCOLOR);
+
+        int rowBytes = clip.SrcWidth * 4;
+        byte[] bandBuffer = new byte[rowBytes * Math.Min(MaxBandSrcRows, clip.SrcHeight)];
+
+        for (int bandOffsetRows = 0; bandOffsetRows < clip.SrcHeight; bandOffsetRows += MaxBandSrcRows)
+        {
+            int bandRows = Math.Min(MaxBandSrcRows, clip.SrcHeight - bandOffsetRows);
+            int bandDestY0 = clip.VisTop + (int)Math.Round(bandOffsetRows * (double)clip.VisHeight / clip.SrcHeight);
+            int bandDestY1 = clip.VisTop + (int)Math.Round((bandOffsetRows + bandRows) * (double)clip.VisHeight / clip.SrcHeight);
+            int bandDestH = bandDestY1 - bandDestY0;
+            if (bandDestH <= 0)
+                continue;
+
+            for (int r = 0; r < bandRows; r++)
+            {
+                int srcByteOffset = ((clip.SrcTop + bandOffsetRows + r) * strideBytes) + (clip.SrcLeft * 4);
+                Buffer.BlockCopy(bgraPixels, srcByteOffset, bandBuffer, r * rowBytes, rowBytes);
+            }
+
+            var bandBmi = new BITMAPINFO
+            {
+                bmiHeader = new BITMAPINFOHEADER
+                {
+                    biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(),
+                    biWidth = clip.SrcWidth,
+                    biHeight = -bandRows, // Top-down DIB of exact bandRows height
+                    biPlanes = 1,
+                    biBitCount = 32,
+                    biCompression = 0, // BI_RGB
+                    biSizeImage = (uint)(rowBytes * bandRows)
+                }
+            };
+
+            int scanLines = StretchDIBits(
+                hdc,
+                clip.VisLeft,
+                bandDestY0,
+                clip.VisWidth,
+                bandDestH,
+                0,
+                0,
+                clip.SrcWidth,
+                bandRows,
+                bandBuffer,
+                ref bandBmi,
+                DIB_RGB_COLORS,
+                SRCCOPY);
+
+            if (scanLines <= 0)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsRegisteredSpoolerForm(IntPtr hPrinter, string? formName)
+    {
+        if (hPrinter == IntPtr.Zero || string.IsNullOrWhiteSpace(formName))
+            return false;
+
+        EnumFormsW(hPrinter, 1, IntPtr.Zero, 0, out var needed, out _);
+        if (needed == 0 || needed > 4 * 1024 * 1024)
+            return false;
+
+        var buf = Marshal.AllocHGlobal((int)needed);
+        try
+        {
+            if (!EnumFormsW(hPrinter, 1, buf, needed, out _, out var returned))
+                return false;
+
+            int stride = Marshal.SizeOf<FORM_INFO_1W>();
+            var target = formName.Trim();
+            for (int i = 0; i < returned; i++)
+            {
+                var fi = Marshal.PtrToStructure<FORM_INFO_1W>(IntPtr.Add(buf, i * stride));
+                if (!string.IsNullOrWhiteSpace(fi.pName) &&
+                    string.Equals(fi.pName.Trim(), target, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buf);
+        }
+    }
+
     private static void ApplyTicketToDevMode(
+        IntPtr hPrinter,
         IntPtr pDevMode,
         PrintTicketDto ticket,
         PrinterCapabilitiesDto caps,
         short hardwareCopies,
+        bool driverEnumeratesResolutions = true,
         bool forceExplicitDimensions = false,
         bool isDotMatrixHardware = false,
         bool enhanceCrispInk = false)
@@ -886,32 +1053,43 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
                                Math.Abs(p.WidthMm - ticket.OutputWidthMm) <= 1.5 &&
                                Math.Abs(p.HeightMm - ticket.OutputHeightMm) <= 1.5);
 
-        if (ticket.PaperId > 0)
+        short effectivePaperId = matchedPaper?.PaperId ?? ticket.PaperId;
+        if (effectivePaperId > 0)
         {
-            Marshal.WriteInt16(pDevMode, Offset_dmPaperSize, matchedPaper?.PaperId ?? ticket.PaperId);
+            Marshal.WriteInt16(pDevMode, Offset_dmPaperSize, effectivePaperId);
             fields |= DM_PAPERSIZE;
         }
 
-        // Write exact Win32 Spooler Form Name (dmFormName[32]) & explicit 0.1mm dimensions!
-        // Crucial for Epson LQ-310 ESC/P2 custom Server Forms (e.g. 210 x 148.5 mm): without updating dmFormName,
-        // a leftover "A4" in default DEVMODEW causes DocumentPropertiesW to revert page feed length back to 297mm!
+        // Only write dmFormName[32] + DM_FORMNAME when selecting a genuine registered Windows Print Spooler Form
+        // (PaperId >= 119 && present in EnumFormsW, e.g. custom "A5 (IN KIM)" 210 x 148.5 mm on EPSON LQ-310).
+        // Proprietary drivers like EPSON L1210 / L3250 return localized UI labels in DC_PAPERNAMES ("A4 210 x 297 mm",
+        // "10 x 15 cm (4 x 6 in)") that are NOT Windows Spooler Forms; forcing DM_FORMNAME breaks EMF despooling!
         string? rawFormName = matchedPaper?.Name;
-        var formChars = new char[32];
-        if (!string.IsNullOrWhiteSpace(rawFormName) && rawFormName.Length <= 31)
+        bool useSpoolerFormName = effectivePaperId >= 119
+                                  && !string.IsNullOrWhiteSpace(rawFormName)
+                                  && rawFormName.Length <= 31
+                                  && IsRegisteredSpoolerForm(hPrinter, rawFormName);
+        if (useSpoolerFormName)
         {
-            rawFormName.CopyTo(0, formChars, 0, rawFormName.Length);
+            var formChars = new char[32];
+            rawFormName!.CopyTo(0, formChars, 0, rawFormName.Length);
             Marshal.Copy(formChars, 0, IntPtr.Add(pDevMode, Offset_dmFormName), 32);
             fields |= DM_FORMNAME;
         }
         else
         {
-            Marshal.Copy(formChars, 0, IntPtr.Add(pDevMode, Offset_dmFormName), 32);
+            if (isDotMatrixHardware)
+            {
+                var emptyChars = new char[32];
+                Marshal.Copy(emptyChars, 0, IntPtr.Add(pDevMode, Offset_dmFormName), 32);
+            }
             fields &= ~DM_FORMNAME;
         }
 
         double formWMm = matchedPaper?.WidthMm ?? ticket.OutputWidthMm;
         double formHMm = matchedPaper?.HeightMm ?? ticket.OutputHeightMm;
-        if (formWMm >= 20 && formHMm >= 20 && (forceExplicitDimensions || (matchedPaper?.PaperId ?? ticket.PaperId) == 256 || matchedPaper is null))
+        if (formWMm >= 20 && formHMm >= 20 &&
+            (forceExplicitDimensions || effectivePaperId == 256 || (matchedPaper is null && isDotMatrixHardware)))
         {
             if (forceExplicitDimensions && caps.PaperSizes.Any(p => p.PaperId == 256))
             {
@@ -955,8 +1133,7 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
         }
         else
         {
-            Marshal.WriteInt16(pDevMode, Offset_dmDuplex, 1);
-            fields |= DM_DUPLEX;
+            fields &= ~DM_DUPLEX;
         }
 
         if (caps.SupportsColor)
@@ -966,8 +1143,7 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
         }
         else
         {
-            Marshal.WriteInt16(pDevMode, Offset_dmColor, 1);
-            fields |= DM_COLOR;
+            fields &= ~DM_COLOR;
         }
 
         if (ticket.BinId > 0 && caps.PaperBins.Any(b => b.BinId == ticket.BinId))
@@ -976,27 +1152,35 @@ public sealed class Win32GdiPrintEngine : IPrintEngine
             fields |= DM_DEFAULTSOURCE;
         }
 
-        int reqDpiX = ticket.DpiX;
-        int reqDpiY = ticket.DpiY;
-        if (enhanceCrispInk && isDotMatrixHardware && reqDpiX < 240)
+        // Only write public DEVMODEW DPI fields when the driver genuinely enumerates public GDI resolutions
+        // via DC_ENUMRESOLUTIONS (e.g. Unidrv EPSON LQ-310, Laser printers).
+        // Proprietary ESC/P-R inkjet drivers (EPSON L1210 / L3250) return 0 for DC_ENUMRESOLUTIONS and manage
+        // print quality privately inside dmDriverExtra at 360 DPI; forcing 600 DPI into dmPrintQuality /
+        // dmYResolution corrupts their ESC/P-R header so the printer blinks its LED and drops the job!
+        if (driverEnumeratesResolutions)
         {
-            // Upgrade legacy Draft resolution (<240 horizontal DPI, e.g. 120x72 or 180x180) on 24-pin dot-matrix
-            // to Letter Quality (e.g. 360x180 DPI) so pins strike at full horizontal density!
-            var crispRes = SmartPrintMemoryService.SelectNormalDefaultResolution(caps.Resolutions);
-            if (crispRes is not null && crispRes.DpiX >= 240)
+            int reqDpiX = ticket.DpiX;
+            int reqDpiY = ticket.DpiY;
+            if (enhanceCrispInk && isDotMatrixHardware && reqDpiX < 240)
             {
-                reqDpiX = crispRes.DpiX;
-                reqDpiY = crispRes.DpiY;
+                // Upgrade legacy Draft resolution (<240 horizontal DPI, e.g. 120x72 or 180x180) on 24-pin dot-matrix
+                // to Letter Quality (e.g. 360x180 DPI) so pins strike at full horizontal density!
+                var crispRes = SmartPrintMemoryService.SelectNormalDefaultResolution(caps.Resolutions);
+                if (crispRes is not null && crispRes.DpiX >= 240)
+                {
+                    reqDpiX = crispRes.DpiX;
+                    reqDpiY = crispRes.DpiY;
+                }
             }
-        }
 
-        var matchedRes = caps.Resolutions.FirstOrDefault(r => r.DpiX == reqDpiX && r.DpiY == reqDpiY)
-                         ?? SmartPrintMemoryService.SelectNormalDefaultResolution(caps.Resolutions);
-        if (matchedRes is not null && matchedRes.DpiX >= 72 && matchedRes.DpiY >= 72)
-        {
-            Marshal.WriteInt16(pDevMode, Offset_dmPrintQuality, (short)matchedRes.DpiX);
-            Marshal.WriteInt16(pDevMode, Offset_dmYResolution, (short)matchedRes.DpiY);
-            fields |= DM_PRINTQUALITY | DM_YRESOLUTION;
+            var matchedRes = caps.Resolutions.FirstOrDefault(r => r.DpiX == reqDpiX && r.DpiY == reqDpiY)
+                             ?? SmartPrintMemoryService.SelectNormalDefaultResolution(caps.Resolutions);
+            if (matchedRes is not null && matchedRes.DpiX >= 72 && matchedRes.DpiY >= 72)
+            {
+                Marshal.WriteInt16(pDevMode, Offset_dmPrintQuality, (short)matchedRes.DpiX);
+                Marshal.WriteInt16(pDevMode, Offset_dmYResolution, (short)matchedRes.DpiY);
+                fields |= DM_PRINTQUALITY | DM_YRESOLUTION;
+            }
         }
 
         Marshal.WriteInt32(pDevMode, Offset_dmFields, unchecked((int)fields));

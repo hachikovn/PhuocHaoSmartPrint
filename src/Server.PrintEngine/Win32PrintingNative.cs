@@ -86,6 +86,7 @@ internal static class Win32PrintingNative
 
     public const uint SRCCOPY = 0x00CC0020;
     public const uint DIB_RGB_COLORS = 0;
+    public const int COLORONCOLOR = 3;
 
     // Exact byte offsets inside Unicode DEVMODEW (220 bytes base)
     public const int Offset_dmSize = 68;          // ushort
@@ -171,6 +172,19 @@ internal static class Win32PrintingNative
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct FORM_INFO_1W
+    {
+        public uint Flags;
+        public string? pName;
+        public int SizeCx;
+        public int SizeCy;
+        public int AreaLeft;
+        public int AreaTop;
+        public int AreaRight;
+        public int AreaBottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct DOCINFOW
     {
         public int cbSize;
@@ -227,6 +241,9 @@ internal static class Win32PrintingNative
     [DllImport("winspool.drv", EntryPoint = "DeviceCapabilitiesW", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern int DeviceCapabilitiesW(string pDevice, string pPort, ushort fwCapability, IntPtr pOutput, IntPtr pDevMode);
 
+    [DllImport("winspool.drv", EntryPoint = "EnumFormsW", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool EnumFormsW(IntPtr hPrinter, uint level, IntPtr pForm, uint cbBuf, out uint pcbNeeded, out uint pcReturned);
+
     [DllImport("winspool.drv", EntryPoint = "GetJobW", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern bool GetJobW(IntPtr hPrinter, uint jobId, uint level, IntPtr pJob, uint cbBuf, out uint pcbNeeded);
 
@@ -256,6 +273,9 @@ internal static class Win32PrintingNative
 
     [DllImport("gdi32.dll", SetLastError = true)]
     public static extern int EndPage(IntPtr hdc);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    public static extern int SetStretchBltMode(IntPtr hdc, int mode);
 
     [DllImport("gdi32.dll", SetLastError = true)]
     public static extern int StretchDIBits(

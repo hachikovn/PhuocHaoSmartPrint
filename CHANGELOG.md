@@ -1,5 +1,16 @@
 # LỊCH SỬ THAY ĐỔI (CHANGELOG)
 
+## [1.1.10] — 2026-12-30
+
+### Sửa Lỗi Máy in Phun Màu `EPSON L1210 / L3250` Nháy Đèn Nhưng Không Kéo Giấy & Đồng bộ Khay In Không Viền
+- **Khắc phục triệt để lỗi driver ESC/P-R của `EPSON L1210 Series` & `EPSON L3250 Series` nhận tín hiệu (sáng đèn) nhưng hủy trang không kéo giấy (`Win32GdiPrintEngine.cs`)**:
+  - **Không ép `600 × 600 DPI` ảo vào `DEVMODEW` của đầu phun MicroPiezo `360 DPI`**: Trên các driver Epson ESC/P-R không công bố danh sách DPI công khai (`DC_ENUMRESOLUTIONS == 0`), hệ thống đọc trực tiếp độ phân giải GDI thực tế của đầu phun (`360 × 360 DPI` từ `LOGPIXELSX / LOGPIXELSY`) và bảo toàn nguyên vẹn vùng cấu hình riêng `dmDriverExtra` của Epson (không ghi đè `DM_PRINTQUALITY | DM_YRESOLUTION` bằng giá trị `600` không tồn tại trên phần cứng MicroPiezo). Tương thích tức thì kể cả với các hồ sơ *Cấu hình thông minh* đã lưu từ bản cũ.
+  - **Chỉ ghi `dmFormName` (`DM_FORMNAME`) khi là Form đăng ký thật trong Windows Print Spooler (`EnumFormsW`)**: Giữ nguyên 100% cơ chế khóa Form tùy chỉnh `1/2 A4` (`210 × 148.5 mm`, ví dụ `"A5 (IN KIM)"`) cho máy in kim `EPSON LQ-310`, đồng thời không ghi chuỗi hiển thị nội bộ của Epson (`"A4 210 x 297 mm"`, `"10 x 15 cm (4 x 6 in)"`) đè vào `dmFormName` gây lỗi đối chiếu khổ giấy khi `spoolsv.exe` phát lại EMF.
+  - **Cắt khung an toàn trong vùng `[0 .. HORZRES] × [0 .. VERTRES]` & Truyền ảnh theo dải ngang `512` dòng (`ComputeSafePrintableClipRect` & `BlitClippedBitmapInBands`)**: Vẫn giữ chính xác tuyệt đối vị trí `1:1 (0.00 mm lệch)` trên mặt giấy của chế độ *Chuẩn 1:1 theo khổ giấy*, nhưng loại bỏ hoàn toàn tọa độ âm `(-PHYSICALOFFSETX, -PHYSICALOFFSETY)` và chia nhỏ bản ghi EMF `StretchDIBits` xuống `~5.6 MB/dải`, chấm dứt hiện tượng tràn/lỗi `DrvStretchBlt` trên driver in phun Epson.
+  - **Không ép cờ `DM_DUPLEX` hoặc `DMPAPER_USER (256)` lên máy in phun 1 mặt**: Xóa sạch cờ `DM_DUPLEX` trên máy không hỗ trợ đảo mặt tự động để giữ chuẩn cấu trúc `DEVMODEW`.
+- **Hỗ trợ Xem trước Tràn viền `0.0 mm` khi chọn Khay Không viền Epson (`PrintDialogViewModel.cs`)**:
+  - Tự động nhận diện khay **`Nạp g.p.sau-ko viền`** (`BinId = 292` trên `EPSON L1210 / L3250`) để cập nhật khung *Xem trước tài liệu thực tế* về đúng lề phần cứng `0.0 mm` ngay khi đổi khay giấy.
+
 ## [1.1.9] — 2026-12-23
 
 ### Khởi động Ẩn Hoàn Toàn trên System Tray (Chỉ Hiện Lần Đầu Mới Cài / Khi Bấm Shortcut) & Giữ Kết Nối Vĩnh Viễn Khi Cập Nhật Bản Mới

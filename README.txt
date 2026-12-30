@@ -45,8 +45,9 @@ B. Trên Máy tính nhân viên (Client):
           100% tỷ lệ và lề gốc của Word/Excel/PDF.
         + Khi muốn in tài liệu/bảng biểu sát đều cả 4 mép giấy (không còn lề 2cm
           hai bên): chọn "In sát mép 4 cạnh tối đa — Tự cắt lề trắng & mở rộng
-          sát 4 mép" và chỉnh ô "Cách mép giấy (mm)" (0 = sát hết cỡ ~3mm, hoặc
-          0mm tràn viền nếu chọn khổ giấy Borderless/Không viền).
+          sát 4 mép" và chỉnh ô "Cách mép giấy (mm)" (0 = sát hết cỡ ~3mm ở khay
+          "Nạp giấy sau", hoặc 0mm tràn viền hoàn toàn nếu chọn khay giấy
+          "Nạp g.p.sau-ko viền" trên EPSON L1210 / L3250).
         + Khi in ảnh/bản vẽ cần giữ nguyên tỷ lệ 1:1 tuyệt đối: chọn "In sát mép
           (Giữ nguyên tỷ lệ 1:1 — Cho ảnh / bản vẽ)".
       - Cấu hình thông minh (Smart Document Memory): Từ lần in thứ 2 trở đi của

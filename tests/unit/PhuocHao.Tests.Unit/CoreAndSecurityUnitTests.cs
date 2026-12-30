@@ -503,4 +503,54 @@ public class CoreAndSecurityUnitTests
             Directory.Delete(tempDir, true);
         }
     }
+
+    [Fact]
+    public void EpsonInkjet_SafePrintableClipRect_EliminatesNegativeBlitCoords_WhilePreservingExactPhysicalAlignment()
+    {
+        // Real hardware metrics of EPSON L1210 / L3250 on A4 at native 360 x 360 DPI:
+        // Physical sheet = 2976 x 4209 px (210 x 297 mm), dcOff = (42, 42) px (2.96 mm),
+        // Printable surface (HORZRES x VERTRES) = 2892 x 4125 px (204 x 291 mm).
+        // Under PhysicalSheetMatch (1:1), unclipped dest is (-42, -42, 2976, 4209).
+        var clip = Win32GdiPrintEngine.ComputeSafePrintableClipRect(
+            destX: -42,
+            destY: -42,
+            destW: 2976,
+            destH: 4209,
+            horzRes: 2892,
+            vertRes: 4125,
+            bmpW: 2976,
+            bmpH: 4209);
+
+        // Must stay strictly inside [0 .. HORZRES] x [0 .. VERTRES] with zero negative coordinates
+        Assert.Equal(0, clip.VisLeft);
+        Assert.Equal(0, clip.VisTop);
+        Assert.Equal(2892, clip.VisWidth);
+        Assert.Equal(4125, clip.VisHeight);
+
+        // And crop exact (42, 42) hardware margin from the rendered 360 DPI sheet so physical paper alignment is 1:1 (0.00mm shift!)
+        Assert.Equal(42, clip.SrcLeft);
+        Assert.Equal(42, clip.SrcTop);
+        Assert.Equal(2892, clip.SrcWidth);
+        Assert.Equal(4125, clip.SrcHeight);
+
+        // When printing inside printable bounds (e.g. centered smaller image at +100, +150, 1200x1600), zero pixels are cropped
+        var inner = Win32GdiPrintEngine.ComputeSafePrintableClipRect(
+            destX: 100,
+            destY: 150,
+            destW: 1200,
+            destH: 1600,
+            horzRes: 2892,
+            vertRes: 4125,
+            bmpW: 1200,
+            bmpH: 1600);
+
+        Assert.Equal(100, inner.VisLeft);
+        Assert.Equal(150, inner.VisTop);
+        Assert.Equal(1200, inner.VisWidth);
+        Assert.Equal(1600, inner.VisHeight);
+        Assert.Equal(0, inner.SrcLeft);
+        Assert.Equal(0, inner.SrcTop);
+        Assert.Equal(1200, inner.SrcWidth);
+        Assert.Equal(1600, inner.SrcHeight);
+    }
 }
